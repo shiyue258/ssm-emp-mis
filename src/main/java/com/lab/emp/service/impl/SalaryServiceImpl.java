@@ -1,6 +1,7 @@
 package com.lab.emp.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lab.emp.common.BusinessException;
 import com.lab.emp.common.SalaryRule;
@@ -22,6 +23,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -336,5 +338,22 @@ public class SalaryServiceImpl implements SalaryService {
         } catch (DateTimeParseException e) {
             throw new BusinessException("月份格式不正确，应为 YYYY-MM：" + month);
         }
+    }
+
+    /** 有薪资记录的月份，倒序，最多 12 个。 */
+    @Override
+    public List<String> months() {
+        List<Object> rows = salaryRecordMapper.selectObjs(new QueryWrapper<SalaryRecord>()
+                .select("`month` as m")
+                .groupBy("`month`")
+                .orderByDesc("`month`")
+                .last("limit 12"));
+        List<String> months = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            if (row != null) {
+                months.add(String.valueOf(row));
+            }
+        }
+        return months;
     }
 }

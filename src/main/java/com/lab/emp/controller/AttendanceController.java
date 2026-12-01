@@ -45,6 +45,13 @@ public class AttendanceController {
         return Result.ok(attendanceService.page(empId, month, page, size));
     }
 
+    /** 有考勤数据的月份，倒序；供前端在跨月后回落到最近有数据的月份。 */
+    @RequirePermission("att:read")
+    @GetMapping("/months")
+    public Result<List<String>> months() {
+        return Result.ok(attendanceService.months());
+    }
+
     @RequirePermission("att:read")
     @GetMapping("/summary")
     public Result<List<AttendanceSummaryVO>> summary(@RequestParam String month) {

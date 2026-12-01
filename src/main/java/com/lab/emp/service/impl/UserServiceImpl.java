@@ -4,10 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lab.emp.common.BusinessException;
 import com.lab.emp.common.PasswordEncoder;
+import com.lab.emp.dto.RegisterDTO;
 import com.lab.emp.dto.UserCreateDTO;
 import com.lab.emp.dto.UserUpdateDTO;
+import com.lab.emp.entity.Role;
 import com.lab.emp.entity.SysUser;
 import com.lab.emp.entity.UserRole;
+import com.lab.emp.mapper.RoleMapper;
 import com.lab.emp.mapper.SysUserMapper;
 import com.lab.emp.mapper.UserRoleMapper;
 import com.lab.emp.service.UserService;
@@ -35,10 +38,13 @@ public class UserServiceImpl implements UserService {
 
     private final SysUserMapper sysUserMapper;
     private final UserRoleMapper userRoleMapper;
+    private final RoleMapper roleMapper;
 
-    public UserServiceImpl(SysUserMapper sysUserMapper, UserRoleMapper userRoleMapper) {
+    public UserServiceImpl(SysUserMapper sysUserMapper, UserRoleMapper userRoleMapper,
+                           RoleMapper roleMapper) {
         this.sysUserMapper = sysUserMapper;
         this.userRoleMapper = userRoleMapper;
+        this.roleMapper = roleMapper;
     }
 
     @Override
@@ -75,6 +81,44 @@ public class UserServiceImpl implements UserService {
         user.setDisplayName(dto.getDisplayName());
         user.setStatus(dto.getStatus() == null ? 1 : dto.getStatus());
         sysUserMapper.insert(user);
+    }
+
+    /**
+     * 自助注册。
+     *
+     * <p>三件事写死在这里，不接受调用方指定：
+     * <ol>
+     *   <li>角色固定 {@code VIEWER} —— 开放接口最怕的就是「注册即高权限」；</li>
+     *   <li>状态固定启用；</li>
+     *   <li>显示名缺省用用户名，避免界面上出现空白的操作人。</li>
+     * </ol>
+     *
+     * <p>没有做频率限制与邮箱验证：本课程的开放接口只用于演示注册流程，
+     * 真实环境需要加验证码与限流，这一点已记在 {@code engineering-checklist} 的未做到项里。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void register(RegisterDTO dto) {
+        ensureUsernameAvailable(dto.getUsername());
+
+        SysUser user = new SysUser();
+        user.setUsername(dto.getUsername());
+        user.setPasswordHash(PasswordEncoder.sha256Hex(dto.getPassword()));
+        user.setDisplayName(StringUtils.hasText(dto.getDisplayName())
+                ? dto.getDisplayName() : dto.getUsername());
+        user.setStatus(1);
+        sysUserMapper.insert(user);
+
+        Role viewer = roleMapper.selectOne(new LambdaQueryWrapper<Role>()
+                .eq(Role::getRoleCode, "VIEWER"));
+        if (viewer == null) {
+            // 种子数据缺失属于部署问题，明确报出来比让新账号"没有权限却查不出原因"要好
+            throw new BusinessException("系统缺少 VIEWER 角色，注册暂不可用");
+        }
+        UserRole link = new UserRole();
+        link.setUserId(user.getUserId());
+        link.setRoleId(viewer.getRoleId());
+        userRoleMapper.insert(link);
     }
 
     @Override

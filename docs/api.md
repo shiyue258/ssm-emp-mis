@@ -106,6 +106,21 @@ Base URL：`http://localhost:8080`（Tomcat 上下文路径设为 `/`；若保�
 { "code": 200, "message": "success", "data": null }
 ```
 
+### POST /register —— 自助注册
+
+无需登录（拦截器放行）。注册成功后得到一个 **VIEWER** 角色、状态启用的账号。
+
+```json
+{ "username": "zhangsan", "password": "abc123456", "displayName": "张三" }
+```
+
+- `username` 3-20 位字母/数字/下划线，重名返回 `用户名已存在：xxx`；
+- `password` 6-32 位字母/数字/下划线，长度不符返回 `口令长度需在 6-32 位之间`；
+- `displayName` 可省略，缺省用用户名；
+- 请求体里**没有**可以指定角色或状态的字段——开放接口不能让调用方决定自己拿到什么权限。
+
+响应：`{ "code": 200, "message": "success", "data": null }`
+
 ## 四、员工管理
 
 **`dept` 必须已存在且处于启用状态**：新增与修改都会校验，否则返回「部门不存在」或「部门已停用」。这条校验与「部门改名级联刷新 `emp.dept`」互为补充——只做级联不校验写入，会形成单向一致：部门改了员工跟着变，员工却能挂到一个部门表里没有的名称上。
@@ -551,7 +566,96 @@ Base URL：`http://localhost:8080`（Tomcat 上下文路径设为 `/`；若保�
 
 一旦没有管理员，系统内没有任何后门可以改回来，所以这条必须拦住。
 
-## 十一、调用顺序示例
+## 十一、内容管理
+
+### 通用规则
+
+- 分类树最多 **3 层**；`parentId` 为 `null` 表示根；同级不允许重名；不能把父级设成自己的子孙。
+- 文章状态机：`0 草稿 → 1 待审 → 2 已发布 → 3 已下架`，非法流转全部拒绝。
+- `status`、`author`、`publishTime` 由服务端维护，请求体里传了也会被忽略。
+- 权限按动作分三档：`art:read` / `art:write`（增改删、提交审核）/ `art:audit`（发布、下架、批量）。
+
+### GET /categories —— 分类树
+
+返回嵌套结构（`children` 数组），按同级 `sortNo` 升序。
+
+### GET /categories/all —— 扁平列表
+
+含停用项，供文章表单下拉使用。
+
+### GET /categories/{id}
+
+不存在返回 `分类不存在：{id}`。
+
+### POST /categories —— 新增
+
+```json
+{ "categoryName": "后端开发", "parentId": 1, "sortNo": 10, "status": 1 }
+```
+
+`parentId` 传 `null` 或省略表示根分类；`sortNo` 缺省 0，`status` 缺省 1。
+父级不存在返回 `父分类不存在`；超过 3 层返回 `分类层级最多 3 层`；同级重名返回 `同级下已存在同名分类：xxx`。
+
+### PUT /categories —— 修改
+
+请求体需带 `categoryId`。把父级改成自己的子孙会返回 `父分类不能是自己的子孙，否则会形成环`。
+
+### PUT /categories/{id}/status?status=0|1 —— 启停
+
+`status` 只接受 0/1，其他值返回 `状态只能是 0 或 1`。
+
+### DELETE /categories/{id}
+
+仍有子分类返回 `该分类下仍有 N 个子分类，无法删除`；仍有未删除文章返回 `该分类下仍有 N 篇文章，无法删除`。
+
+### GET /articles —— 分页 + 多条件
+
+参数：`title`（模糊）、`categoryId`（精确）、`status`（精确）、`page`、`size`（上限 100）。
+返回 `Page`，记录含 `categoryName`，**不含 `content`**（列表页用不到，正文按 ID 单独取）。
+
+### GET /articles/{id}
+
+返回完整正文与当前 `version`，编辑前用它取版本号。
+
+### POST /articles —— 新建
+
+```json
+{ "title": "标题", "categoryId": 3, "content": "正文" }
+```
+
+落库即草稿：`status=0`，`author` 取会话账号，`version=0`。
+分类不存在或已停用会被拒绝。
+
+### PUT /articles —— 编辑（乐观锁）
+
+请求体必须带 `articleId` 与读取时拿到的 `version`。
+
+- 仅 `0 草稿` / `1 待审` 可编辑；已发布需先下架，已下架不能再改；
+- 版本号不匹配返回 `该文章已被他人修改，请刷新后重试`。
+
+### PUT /articles/{id}/submit —— 提交审核
+
+仅草稿可提交，否则 `只有草稿可以提交审核`。
+
+### PUT /articles/{id}/publish —— 发布（`art:audit`）
+
+仅待审可发布，同时写入 `publishTime`。
+
+### PUT /articles/{id}/offline —— 下架（`art:audit`）
+
+仅已发布可下架。
+
+### PUT /articles/batch/publish · PUT /articles/batch/offline —— 批量（`art:audit`）
+
+请求体为 ID 数组。要求**全部**处于期望状态，任一不合规则整批拒绝并列出标题；空数组返回 `请先选择文章`。
+
+### DELETE /articles/{id}
+
+逻辑删除；已发布的需先下架。
+
+---
+
+## 十二、调用顺序示例
 
 ```bash
 # 1) 登录，保存 Cookie
@@ -566,7 +670,7 @@ curl -b cookie.txt 'http://127.0.0.1:8080/emps?page=1&size=5'
 curl -b cookie.txt -X POST http://127.0.0.1:8080/logout
 ```
 
-## 十二、未实现
+## 十三、未实现
 
 | 接口 | 状态 | 说明 |
 | :--- | :--- | :--- |

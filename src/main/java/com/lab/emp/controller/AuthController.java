@@ -3,8 +3,10 @@ package com.lab.emp.controller;
 import com.lab.emp.common.LoginUser;
 import com.lab.emp.common.Result;
 import com.lab.emp.dto.LoginDTO;
+import com.lab.emp.dto.RegisterDTO;
 import com.lab.emp.service.AuthService;
 import com.lab.emp.service.PermissionService;
+import com.lab.emp.service.UserService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,10 +18,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 认证接口：登录、退出。
+ * 认证接口：登录、退出、注册。
  *
- * <p>这两个路径在 {@code SpringMvcConfig} 的拦截器放行名单里，
- * 否则「未登录不能登录」会形成死锁。
+ * <p>{@code /login} 与 {@code /register} 在 {@code SpringMvcConfig} 的拦截器放行名单里，
+ * 否则「未登录不能登录」「未注册不能注册」会形成死锁。
  *
  * <p>登录成功后把 {@link LoginUser} 写入 session，后续请求由容器凭
  * JSESSIONID 找回会话。这里用的是 Servlet 原生 session 而不是自建令牌，
@@ -31,10 +33,30 @@ public class AuthController {
 
     private final AuthService authService;
     private final PermissionService permissionService;
+    private final UserService userService;
 
-    public AuthController(AuthService authService, PermissionService permissionService) {
+    public AuthController(AuthService authService, PermissionService permissionService,
+                          UserService userService) {
         this.authService = authService;
         this.permissionService = permissionService;
+        this.userService = userService;
+    }
+
+    /**
+     * 自助注册。
+     *
+     * <p>与 {@code /login} 一样在拦截器放行名单里——否则「注册前必须先登录」，
+     * 而需要注册的人恰恰没有账号。安全边界靠服务层兜住：角色固定 VIEWER、
+     * 状态固定启用，请求体里没有可以指定权限的字段。
+     *
+     * <p>注册失败不区分「用户名已存在」与其他原因之外的细节，避免被用来枚举账号；
+     * 这里保留明确提示是因为用户名本身就是登录名，枚举价值有限，而模糊提示
+     * 对课程演示的调试成本更高。
+     */
+    @PostMapping("/register")
+    public Result<Void> register(@RequestBody @Valid RegisterDTO registerDTO) {
+        userService.register(registerDTO);
+        return Result.ok();
     }
 
     /**

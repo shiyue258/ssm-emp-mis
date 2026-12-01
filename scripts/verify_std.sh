@@ -30,7 +30,9 @@ $MYSQL -e "select concat('2026-12 base=',base,' total=',total) from ssm_emp.sala
 echo "=== 5. 同月再次调薪（应覆盖当月标准，不留两条）==="
 curl -sS -b "$J" -X PUT "$B/emps" -H 'Content-Type: application/json' \
   -d '{"empId":1,"empName":"张伟","gender":"男","dept":"研发部","post":"后端工程师","salary":21000.00,"hireDate":"2021-03-15","status":1}' | jq -c '{code}'
-$MYSQL -e "select concat('标准条数=',count(*),' 当月值=',max(base)) from ssm_emp.salary_standard where emp_id=1 and effective_from='2026-11-01';" 2>/dev/null
+# 生效日取「当月 1 日」，这里跟着取当月而不是写死月份——写死会在跨月后变成查不到
+$MYSQL -e "select concat('标准条数=',count(*),' 当月值=',ifnull(max(base),'无')) from ssm_emp.salary_standard
+           where emp_id=1 and effective_from=date_format(curdate(), '%Y-%m-01');" 2>/dev/null
 
 echo "=== 6. 新增员工是否自动写入初始标准 ==="
 curl -sS -b "$J" -X POST "$B/emps" -H 'Content-Type: application/json' \

@@ -29,4 +29,12 @@ public interface AttendanceService {
 
     /** 某月的按人汇总。 */
     List<AttendanceSummaryVO> summary(String month);
+
+    /**
+     * 有考勤记录的月份，倒序，最多 12 个。
+     *
+     * <p>界面默认查「当月」，但跨月之后当月往往是空的——演示时打开考勤看到一片空白，
+     * 很容易被误判成功能坏了。有了这个接口，前端可以回落到「最近有数据的月份」。
+     */
+    List<String> months();
 }

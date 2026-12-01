@@ -17,8 +17,8 @@
 | 容器 | Tomcat 9.0.x（`javax.servlet` 4.0 命名空间） |
 | 打包 | `war`，全注解整合、**无 `web.xml`** |
 | 版本 | `v1.3.0`：相对 `v1.2.0` 新增薪资标准表（按生效日期）、薪资重算与界面优化 |
-| 表数量 | 10 张：`emp` / `dept` / `sys_user` / `attendance` / `salary_record` / `salary_standard` / `role` / `permission` / `user_role` / `role_permission`（另有审计表 `op_log`，共 11 张） |
-| 状态 | ✅ **已完成**：47 个接口（健康 2 / 认证 2 + 当前用户 1 / 员工 6 / 部门 6 / 考勤 6 / 薪资 7 / 账号 8 / 角色与权限 8 / 审计 1）、91 条接口用例、4 个 JUnit 用例、单页管理界面，已在 Tomcat 9 + JDK 17 上端到端验证 |
+| 表数量 | 13 张：`emp` / `dept` / `sys_user` / `attendance` / `salary_record` / `salary_standard` / `category` / `article` / `role` / `permission` / `user_role` / `role_permission` / `op_log` |
+| 状态 | ✅ **已完成**：67 个接口（健康 2 / 认证 3（含注册）/ 当前用户 1 / 员工 6 / 部门 6 / 考勤 7 / 薪资 8 / 分类 7 / 文章 10 / 账号 8 / 角色与权限 8 / 审计 1）、110 条接口用例、4 个 JUnit 用例、单页管理界面（9 个视图），已在 Tomcat 9 + JDK 17 上端到端验证 |
 
 > 标注口径：`✅` 表示仓库里真实存在且已跑通，`⬜` 表示尚未开始。
 
@@ -497,7 +497,7 @@ public Result<Void> add(@RequestBody @Valid Emp emp) { ... }
 
 **界面的角色**：`GET /me` 返回权限集合，前端据此隐藏导航与写操作按钮。这只是体验收敛——**隐藏按钮不等于限制调用**，越权请求仍会被切面拒绝并返回 403。
 
-种子角色：`ADMIN`（12 个权限点全量）、`HR`（员工/部门/考勤/薪资 8 个）、`VIEWER`（只读 5 个）。示例账号 `hr01`、`viewer01`，口令均 `123456`。
+种子角色：`ADMIN`（17 个权限点全量）、`HR`（员工/部门/考勤/薪资 8 个）、`EDITOR`（分类与文章维护 4 个）、`REVIEWER`（只读内容 + 审核 3 个）、`VIEWER`（只读 7 个）。示例账号 `hr01` / `editor01` / `reviewer01` / `viewer01`，口令均 `123456`。
 
 ---
 
@@ -644,7 +644,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 | 薪资重算 | ✅ 补录缺勤后 `recalculate` 使张伟扣款变为 850.57（18500÷21.75）；对已发放的 2026-10 返回 `generated=0, skipped=6`，未改动 |
 | 考勤日期校验 | ✅ 未来日期 2027-06-01 被拒（`考勤日期不能晚于今天`），当天正常通过 |
 | 单页界面 | ✅ 浏览器实操：登录、员工增删改、部门「查看员工」、考勤月度汇总、薪资生成与重算、审计列表均正常；XSS 载荷 `<img onerror>` 原样显示为文本 |
-| 权限模型 | ✅ 三角色 17 权限点：viewer 写员工 403、hr 访问角色 403、admin 全通；清空 HR 权限后立即 403，恢复后立即 200；最后管理员降级被拒 |
+| 权限模型 | ✅ 五角色 17 权限点：viewer 写员工 403、hr 访问角色 403、editor 发布 403、reviewer 新建 403、admin 全通；清空 HR 权限后立即 403，恢复后立即 200；最后管理员降级被拒 |
 | 响应耗时 | ✅ 查询 11–68 ms（首次含预编译）、写操作 60–96 ms；连续 60 次查询 0 失败，并发 10 请求全 200 |
 
 ### 5.6 事务失效三场景实验
@@ -714,7 +714,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 - [x] **任务 5** 分页多条件查询 + RESTful 六接口，已用 curl 逐条验证
 - [x] **任务 6（部分）** 登录拦截（`sys_user` + `LoginInterceptor` + `/login`、`/logout`）与 AOP 请求日志，401/口令打码已验证
 - [x] **任务 6（剩余）** 声明式事务验证 + **事务失效三场景实验**（吞异常 / 自调用 / private 方法），4 个 JUnit 用例全绿
-- [x] **任务 7-1** 接口用例集：`docs/test-cases.md` 91 条，实际结果均为实测
+- [x] **任务 7-1** 接口用例集：`docs/test-cases.md` 110 条，实际结果均为实测
 - [x] **任务 7-2** 企业开发规范清单：`docs/engineering-checklist.md` 31 条，另列 7 项未做到
 - [x] **任务 7-3** Git tag：`v1.0.0` → `v1.0.1` → `v1.1.0`，均为附注 tag 并已推送
 - [ ] **任务 7-4（外部动作）** ApiFox 录入与导出：用例文档已就绪，需在客户端逐条录入后导出测试记录
@@ -815,6 +815,8 @@ emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 | 2026-11-24 | 修复删除账号撞外键：`user_role` 对 `sys_user` 有外键，直接删账号会抛 `DataIntegrityViolationException`（表现为「系统繁忙」）；改为同事务内先清角色关联；并补该异常的全局处理，提示「数据被其他记录引用或违反约束」 |
 | 2026-11-24 | 新增 `salary_standard` 薪资标准表（按生效日期留存调薪历史）：生成薪资改取当月适用标准，修复「补生成历史月份用当前薪资」；员工表单部门改下拉、登记考勤日期默认今天、考勤变动后提示重算；用例补至 80 条 |
 | 2026-11-25 | 权限判定前置：新增 `PermissionInterceptor`，在参数解析（含 `@Valid`）之前按 `@RequirePermission` 判定，越权请求直接 403，不再先返回字段校验信息；`PermissionAspect` 保留兜底并用请求级标记避免重复查库。同时把回归脚本改为可重复执行：`verify_perm2.sh` 用临时账号/角色、不再删种子数据，`verify_all.sh` 的 T07 按「状态服务端推导」断言并清理残留 |
+| 2026-12-01 | 补齐内容管理域：`category`（多级树、排序、启停，最多 3 层、环检测、删除守卫）与 `article`（草稿→待审→发布→下架状态机、批量发布/下架、`@Version` 乐观锁、列表不返回正文）；新增 `POST /register`（默认 VIEWER）与登录页注册入口；权限点 12→17、角色 3→5（新增 EDITOR / REVIEWER）、界面 7→9 视图；接口 47→67 |
+| 2026-12-01 | 复检中修复三处界面缺陷：① `hideWrites` 权限串整体错位（考勤用 `sal:write`、薪资用 `user:write`、账号视图未调用），导致 HR 在薪资页看不到「调整/发放」；② 收敛只在进入视图时执行一次，翻页后只读用户的按钮会复现；③ 跨月后考勤/薪资默认查当月为空，新增 `GET /attendance/months`、`GET /salaries/months` 供前端回落到最近有数据的月份 |
 
 ---
 
@@ -823,9 +825,10 @@ emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 | 文档 | 内容 |
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | 整体结构图、父子容器边界、一次请求的完整链路、组件清单、分层原则 |
-| [docs/api.md](docs/api.md) | 47 个接口的请求/响应示例、状态码与错误码约定、调用顺序示例 |
-| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3.0.3 规范，21 条路径 36 个操作，可导入 ApiFox / Postman 生成接口树 |
-| [docs/test-cases.md](docs/test-cases.md) | 91 条接口用例（10 个分组），含预期与实际结果对照，附本轮发现并修复的缺陷分析 |
+| [docs/design.md](docs/design.md) | 五张 Mermaid 图：系统架构、数据库 E-R、文章状态机、考勤→薪资数据流、权限模型（GitHub 可直接渲染） |
+| [docs/api.md](docs/api.md) | 67 个接口的请求/响应示例、状态码与错误码约定、调用顺序示例 |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3.0.3 规范，41 条路径 67 个操作，可导入 ApiFox / Postman 生成接口树 |
+| [docs/test-cases.md](docs/test-cases.md) | 110 条接口用例（11 个分组），含预期与实际结果对照，附本轮发现并修复的缺陷分析 |
 | [docs/engineering-checklist.md](docs/engineering-checklist.md) | 31 条开发规范逐条对照，附「未做到的部分」7 项 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 9 条实测故障的「现象 → 根因 → 处理」记录 |
 

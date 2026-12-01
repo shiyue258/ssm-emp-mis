@@ -4,10 +4,19 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lab.emp.dto.SalaryGenerateResult;
 import com.lab.emp.entity.SalaryRecord;
 
+import java.util.List;
+
 /** 薪资业务接口。 */
 public interface SalaryService {
 
     Page<SalaryRecord> page(Integer empId, String month, int page, int size);
+
+    /**
+     * 有薪资记录的月份，倒序，最多 12 个。
+     *
+     * <p>与考勤同理：界面默认查当月，跨月后当月是空的，前端需要回落到最近有数据的月份。
+     */
+    List<String> months();
 
     SalaryRecord getById(Integer id);
 

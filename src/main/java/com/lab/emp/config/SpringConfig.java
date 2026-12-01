@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.logging.slf4j.Slf4jImpl;
@@ -138,6 +139,9 @@ public class SpringConfig {
 
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
+        // 乐观锁：@Version 字段在 updateById 时自动变成 WHERE version = ? AND version + 1，
+        // 影响行数为 0 即代表「读完之后被人改过」。只对带 @Version 的实体（article）生效。
+        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
         factory.setPlugins(interceptor);
 
         // 纯 SSM 环境下 MetaObjectHandler 不会自动装配（那是 Boot Starter 的行为），

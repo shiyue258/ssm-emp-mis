@@ -68,6 +68,15 @@
   .login-mark svg{width:20px;height:20px;stroke:var(--accent);fill:none;stroke-width:1.8}
   .login-card h1{font-size:19px;font-weight:600;margin:0 0 4px;letter-spacing:.2px}
   .login-card p.sub{margin:0 0 20px;color:var(--text-2);font-size:12.5px}
+  .login-alt{margin:14px 0 0;text-align:center;font-size:12.5px;color:var(--text-2)}
+  .login-alt a{color:var(--accent);text-decoration:none}
+  .login-alt a:hover{text-decoration:underline}
+  .field textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--stroke);border-radius:8px;
+    font:inherit;font-size:13px;line-height:1.65;resize:vertical;min-height:130px;
+    background:#fff;color:var(--text)
+  }
+  .field textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-weak)}
   .field{margin-bottom:14px;min-width:0}
   .field label{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px}
   .field input,.field select{
@@ -290,6 +299,31 @@
       <input id="p" name="password" type="password" value="123456" autocomplete="current-password" required>
     </div>
     <button class="btn btn-primary btn-block" type="submit">登录</button>
+    <p class="login-alt">没有账号？<a href="#" id="toRegister">注册一个</a></p>
+  </form>
+
+  <form class="login-card hidden" id="registerForm">
+    <div class="login-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>
+    </div>
+    <h1>注册账号</h1>
+    <p class="sub">默认只读权限，由管理员按需授权</p>
+    <div class="field">
+      <label for="ru">用户名</label>
+      <input id="ru" name="username" autocomplete="username" required
+             pattern="[A-Za-z0-9_]{3,20}" title="3-20 位的字母、数字或下划线">
+    </div>
+    <div class="field">
+      <label for="rp">口令</label>
+      <input id="rp" name="password" type="password" autocomplete="new-password"
+             required minlength="6" maxlength="32" title="6-32 位，仅字母、数字或下划线">
+    </div>
+    <div class="field">
+      <label for="rd">显示名</label>
+      <input id="rd" name="displayName" maxlength="50" placeholder="可留空，默认使用用户名">
+    </div>
+    <button class="btn btn-primary btn-block" type="submit">注册</button>
+    <p class="login-alt"><a href="#" id="backLogin">返回登录</a></p>
   </form>
 </div>
 
@@ -302,6 +336,8 @@
       <button data-view="dept" data-perm="dept:read">部门</button>
       <button data-view="att" data-perm="att:read">考勤</button>
       <button data-view="sal" data-perm="sal:read">薪资</button>
+      <button data-view="cat" data-perm="cat:read">分类</button>
+      <button data-view="art" data-perm="art:read">文章</button>
       <button data-view="user" data-perm="user:read">账号</button>
       <button data-view="role" data-perm="role:write">角色</button>
       <button data-view="log" data-perm="log:read">审计</button>
@@ -347,8 +383,29 @@ async function api(path, options = {}) {
   return json.data;
 }
 
-const STATUS_EMP = { 1: ['在职', 'ok'], 0: ['离职', 'off'] };
-const STATUS_SAL = { 1: ['已发放', 'ok'], 0: ['待发放', 'warn'] };
+/**
+ * 丢弃「过期渲染」产生的异常。
+ *
+ * <p>这个 SPA 没有路由，切换视图就是整体替换 #content。上一个视图的请求若在替换之后
+ * 才返回，它要写入的容器已经不在文档里，`$('#xxx')` 得到 null 并抛 TypeError。
+ * 这次渲染本来就该被丢弃，不是业务错误，但默认会以 unhandledrejection 报到控制台——
+ * 连续快速点导航时会出现一片红，看起来像应用坏了。
+ *
+ * <p>为什么不做「每个视图一个序号、渲染前比对」：那需要改 9 个视图的 load 与 catch，
+ * 而收益仅是消除一条已被丢弃的渲染日志。这里采取更窄的策略——**只忽略这一类错误**：
+ * 消息必须同时含 "Cannot set properties of null" 与 "innerHTML"，其余异常照常抛出，
+ * 不会被吞掉。
+ */
+window.addEventListener('unhandledrejection', (e) => {
+  const msg = (e.reason && e.reason.message) || '';
+  if (msg.includes('Cannot set properties of null') && msg.includes('innerHTML')) {
+    e.preventDefault();
+  }
+});
+
+const STATUS_EMP = { 1: ['在职', 'ok'], 0: ['离职', 'off'] };const STATUS_SAL = { 1: ['已发放', 'ok'], 0: ['待发放', 'warn'] };
+const STATUS_CAT = { 1: ['启用', 'ok'], 0: ['停用', 'off'] };
+const STATUS_ART = { 0: ['草稿', 'off'], 1: ['待审', 'warn'], 2: ['已发布', 'ok'], 3: ['已下架', 'off'] };
 const ATT_TYPE = { 0: '正常', 1: '迟到', 2: '早退', 3: '缺勤' };
 const badge = (map, v) => { const m = map[v] || [v, '']; return `<span class="badge ${m[1]}">${esc(m[0])}</span>`; };
 const money = (v) => v == null ? '—' : '¥' + Number(v).toFixed(2);
@@ -397,6 +454,8 @@ const idTag = (id) => `<span class="badge id">#${esc(id)}</span>`;
 function showLogin() {
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
+  // 会话过期被踢回登录页时，不能停留在注册表单上
+  showLoginForm();
   setTimeout(() => $('#u').focus(), 50);
 }
 function showApp() {
@@ -427,6 +486,39 @@ $('#logoutBtn').addEventListener('click', async () => {
   try { await api('/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
   try { sessionStorage.removeItem('who'); } catch (e) { /* 忽略 */ }
   showLogin();
+});
+
+/* ===================== 注册 ===================== */
+function showRegister() {
+  $('#loginForm').classList.add('hidden');
+  $('#registerForm').classList.remove('hidden');
+  const el = $('#ru');
+  if (el) el.focus();
+}
+function showLoginForm() {
+  $('#registerForm').classList.add('hidden');
+  $('#loginForm').classList.remove('hidden');
+  const el = $('#u');
+  if (el) el.focus();
+}
+$('#toRegister').addEventListener('click', (e) => { e.preventDefault(); showRegister(); });
+$('#backLogin').addEventListener('click', (e) => { e.preventDefault(); showLoginForm(); });
+
+$('#registerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/register', { method: 'POST', body: {
+      username: fd.get('username'),
+      password: fd.get('password'),
+      displayName: fd.get('displayName') || null
+    }});
+    toast('注册成功，请使用新账号登录');
+    $('#u').value = fd.get('username');
+    $('#p').value = '';
+    e.target.reset();
+    showLoginForm();
+  } catch (err) { toast(err.message, true); }
 });
 
 /* ===================== 视图切换 ===================== */
@@ -655,7 +747,7 @@ VIEWS.emp = async function () {
     await api('/emps', { method: 'POST', body: payload(fd) });
     toast('已新增'); load();
   });
-  load().then(() => hideWrites('dept:write'));
+  load();
 };
 
 /* ===================== 二、部门 ===================== */
@@ -715,6 +807,7 @@ VIEWS.dept = async function () {
         try { await api('/depts/' + b.dataset.del, { method: 'DELETE' }); toast('已删除'); load(); }
         catch (e) { toast(e.message, true); }
       });
+      hideWrites('dept:write');
     } catch (e) { $('#dBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
@@ -736,13 +829,18 @@ VIEWS.dept = async function () {
     await api('/depts', { method: 'POST', body: payload(fd) });
     toast('已新增'); load();
   });
-  load().then(() => hideWrites('att:write'));
+  load();
 };
 
 /* ===================== 三、考勤 ===================== */
 VIEWS.att = async function () {
-  const now = new Date().toISOString().slice(0, 7);
-  const st = { page: 1, size: 10, empId: '', month: now };
+  const cur = new Date().toISOString().slice(0, 7);
+  // 跨月后「当月」通常是空的，直接展示会让人以为功能坏了：
+  // 有数据就停在当月，没数据则回落到最近有记录的月份。
+  let months = [];
+  try { months = await api('/attendance/months'); } catch (e) { months = []; }
+  const initMonth = months.includes(cur) ? cur : (months[0] || cur);
+  const st = { page: 1, size: 10, empId: '', month: initMonth };
   $('#content').innerHTML = `
     <div class="card hidden" id="aSumCard">
       <div class="section-title" id="aSumTitle"></div>
@@ -751,7 +849,7 @@ VIEWS.att = async function () {
     <div class="card">
       <div class="toolbar">
         <div class="field"><label>员工 ID</label><input id="aEmp" type="number" placeholder="不限"></div>
-        <div class="field"><label>月份</label><input id="aMonth" type="month" value="${now}"></div>
+        <div class="field"><label>月份</label><input id="aMonth" type="month" value="${initMonth}"></div>
         <button class="btn" id="aSearch">查询</button>
         <div class="divider-v"></div>
         <button class="btn" id="aSum">月度汇总</button>
@@ -807,6 +905,7 @@ VIEWS.att = async function () {
           toast('已删除'); hintRecalc(rec && rec.workDate); load();
         } catch (e) { toast(e.message, true); }
       });
+      hideWrites('att:write');
     } catch (e) { $('#aBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
@@ -879,18 +978,22 @@ VIEWS.att = async function () {
         </tbody></table></div>` : `<div class="empty">该月无考勤记录</div>`;
     } catch (e) { $('#aSumBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   };
-  load().then(() => hideWrites('sal:write'));
+  load();
 };
 
 /* ===================== 四、薪资 ===================== */
 VIEWS.sal = async function () {
-  const now = new Date().toISOString().slice(0, 7);
-  const st = { page: 1, size: 10, empId: '', month: now };
+  const cur = new Date().toISOString().slice(0, 7);
+  // 同考勤：当月无记录时回落到最近有薪资的月份，避免跨月后一进来就是空表
+  let months = [];
+  try { months = await api('/salaries/months'); } catch (e) { months = []; }
+  const initMonth = months.includes(cur) ? cur : (months[0] || cur);
+  const st = { page: 1, size: 10, empId: '', month: initMonth };
   $('#content').innerHTML = `
     <div class="card">
       <div class="toolbar">
         <div class="field"><label>员工 ID</label><input id="sEmp" type="number" placeholder="不限"></div>
-        <div class="field"><label>月份</label><input id="sMonth" type="month" value="${now}"></div>
+        <div class="field"><label>月份</label><input id="sMonth" type="month" value="${initMonth}"></div>
         <button class="btn" id="sSearch">查询</button>
         <div class="divider-v"></div>
         <button class="btn" id="sRecalc" title="按当前考勤重算待发放记录，已发放的跳过">重算本月</button>
@@ -958,6 +1061,7 @@ VIEWS.sal = async function () {
         try { await api('/salaries/' + b.dataset.del, { method: 'DELETE' }); toast('已删除'); load(); }
         catch (e) { toast(e.message, true); }
       });
+      hideWrites('sal:write');
     } catch (e) { $('#sBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
@@ -969,6 +1073,8 @@ VIEWS.sal = async function () {
   $('#sGen').onclick = async () => {
     const m = $('#sMonth').value;
     if (!m) { toast('请先选择月份', true); return; }
+    // 生成的是这个月的记录，列表也要跟过去，否则用户会以为「点了没反应」
+    st.month = m; st.page = 1;
     try {
       const r = await api('/salaries/generate?month=' + encodeURIComponent(m), { method: 'POST' });
       const ded = Number(r.deductedTotal || 0);
@@ -979,6 +1085,8 @@ VIEWS.sal = async function () {
   $('#sRecalc').onclick = async () => {
     const m = $('#sMonth').value;
     if (!m) { toast('请先选择月份', true); return; }
+    // 重算同样以输入框里的月份为准，并把列表切到该月
+    st.month = m; st.page = 1;
     if (!await confirmDialog('按当前考勤重算待发放记录？手工调整过的扣款会被覆盖，已发放的不受影响。', '重算')) return;
     try {
       const r = await api('/salaries/recalculate?month=' + encodeURIComponent(m), { method: 'POST' });
@@ -987,7 +1095,7 @@ VIEWS.sal = async function () {
       load();
     } catch (e) { toast(e.message, true); }
   };
-  load().then(() => hideWrites('user:write'));
+  load();
 };
 
 /* ===================== 五、账号 ===================== */
@@ -1076,6 +1184,7 @@ VIEWS.user = async function () {
           }, '保存角色');
         } catch (e) { toast(e.message, true); }
       });
+      hideWrites('user:write');
     } catch (e) { $('#uBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
@@ -1232,6 +1341,344 @@ VIEWS.role = async function () {
   });
 
   load();
+};
+
+/* ===================== 八、分类 ===================== */
+/** 把后端返回的树压平，depth 用于缩进与层级计算。 */
+function flattenCats(list, depth = 0, out = []) {
+  (list || []).forEach(c => {
+    out.push({
+      categoryId: c.categoryId, categoryName: c.categoryName, parentId: c.parentId,
+      sortNo: c.sortNo, status: c.status, depth
+    });
+    flattenCats(c.children, depth + 1, out);
+  });
+  return out;
+}
+
+/** 某个分类的全部子孙（含自身），用于编辑时禁止把父级选成自己的子孙。 */
+function subtreeIds(flat, rootId) {
+  const banned = new Set([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    flat.forEach(x => {
+      if (x.parentId != null && banned.has(x.parentId) && !banned.has(x.categoryId)) {
+        banned.add(x.categoryId);
+        changed = true;
+      }
+    });
+  }
+  return banned;
+}
+
+function categoryForm(c, flat) {
+  const banned = c ? subtreeIds(flat, c.categoryId) : new Set();
+  const options = ['<option value="">（作为根分类）</option>'].concat(
+    flat.filter(x => !banned.has(x.categoryId)).map(x => {
+      const sel = (c && String(c.parentId) === String(x.categoryId)) ? ' selected' : '';
+      return `<option value="${x.categoryId}"${sel}>${'　'.repeat(x.depth)}${esc(x.categoryName)}</option>`;
+    })
+  ).join('');
+  return `
+    <div class="field"><label>分类名称 *</label>
+      <input name="categoryName" value="${c ? esc(c.categoryName) : ''}" required maxlength="50"></div>
+    <div class="field"><label>父分类</label><select name="parentId">${options}</select></div>
+    <div class="field"><label>排序号（同级小的在前）</label>
+      <input name="sortNo" type="number" min="0" value="${c ? c.sortNo : 0}"></div>
+    <div class="field"><label>状态</label>
+      <select name="status">
+        <option value="1"${!c || c.status === 1 ? ' selected' : ''}>启用</option>
+        <option value="0"${c && c.status === 0 ? ' selected' : ''}>停用</option>
+      </select></div>`;
+}
+
+VIEWS.cat = async function () {
+  $('#content').innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <span style="color:var(--text-2);font-size:12.5px">多级分类（最多 3 层）；停用后不能再挂新文章，历史文章不受影响。</span>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" id="cAdd">＋ 新增分类</button>
+      </div>
+      <div id="cBox">${skeleton()}</div>
+    </div>`;
+
+  let flat = [];
+
+  function openCategoryDialog(c) {
+    openDialog(c ? '编辑分类' : '新增分类', categoryForm(c, flat), async (fd) => {
+      const body = {
+        categoryName: String(fd.get('categoryName')).trim(),
+        parentId: fd.get('parentId') ? Number(fd.get('parentId')) : null,
+        sortNo: Number(fd.get('sortNo') || 0),
+        status: Number(fd.get('status'))
+      };
+      if (c) {
+        body.categoryId = c.categoryId;
+        await api('/categories', { method: 'PUT', body });
+      } else {
+        await api('/categories', { method: 'POST', body });
+      }
+      toast(c ? '已保存' : '已新增');
+      load();
+    }, c ? '保存' : '创建');
+  }
+
+  async function load() {
+    try {
+      flat = flattenCats(await api('/categories'));
+      $('#cBox').innerHTML = flat.length ? `
+        <div class="table-wrap"><table>
+          <thead><tr><th>分类名称</th><th>层级</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>${flat.map(c => `
+            <tr>
+              <td><span style="padding-left:${c.depth * 18}px">${c.depth ? '└─ ' : ''}<strong>${esc(c.categoryName)}</strong></span></td>
+              <td>${c.depth + 1} 级</td>
+              <td>${c.sortNo}</td>
+              <td>${badge(STATUS_CAT, c.status)}</td>
+              <td class="actions">
+                <button class="btn btn-sm" data-cedit="${c.categoryId}">编辑</button>
+                <button class="btn btn-sm" data-ctoggle="${c.categoryId}" data-next="${c.status === 1 ? 0 : 1}">${c.status === 1 ? '停用' : '启用'}</button>
+                <button class="btn btn-sm btn-danger" data-cdel="${c.categoryId}" data-name="${esc(c.categoryName)}">删除</button>
+              </td>
+            </tr>`).join('')}</tbody>
+        </table></div>` : `<div class="empty">还没有分类，先建一个根分类</div>`;
+
+      $('#cBox').querySelectorAll('[data-cedit]').forEach(b => {
+        b.onclick = () => openCategoryDialog(flat.find(x => String(x.categoryId) === b.dataset.cedit));
+      });
+      $('#cBox').querySelectorAll('[data-ctoggle]').forEach(b => {
+        b.onclick = async () => {
+          try {
+            await api('/categories/' + b.dataset.ctoggle + '/status?status=' + b.dataset.next, { method: 'PUT' });
+            toast(b.dataset.next === '1' ? '已启用' : '已停用');
+            load();
+          } catch (e) { toast(e.message, true); }
+        };
+      });
+      $('#cBox').querySelectorAll('[data-cdel]').forEach(b => {
+        b.onclick = async () => {
+          if (!await confirmDialog('删除分类「' + b.dataset.name + '」？仍有子分类或文章时会被拒绝。', '删除')) return;
+          try { await api('/categories/' + b.dataset.cdel, { method: 'DELETE' }); toast('已删除'); load(); }
+          catch (e) { toast(e.message, true); }
+        };
+      });
+      hideWrites('cat:write');
+    } catch (e) {
+      $('#cBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+
+  $('#cAdd').onclick = () => openCategoryDialog(null);
+  await load();
+};
+
+/* ===================== 九、文章 ===================== */
+VIEWS.art = async function () {
+  const st = { page: 1, size: 10, title: '', categoryId: '', status: '' };
+  let flat = [];
+  try { flat = flattenCats(await api('/categories')); } catch (e) { flat = []; }
+
+  const catOptions = flat.map(c =>
+    `<option value="${c.categoryId}">${'　'.repeat(c.depth)}${esc(c.categoryName)}${c.status === 0 ? '（停用）' : ''}</option>`
+  ).join('');
+
+  $('#content').innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="field"><label>标题</label><input id="arTitle" placeholder="模糊匹配"></div>
+        <div class="field"><label>分类</label>
+          <select id="arCat"><option value="">全部</option>${catOptions}</select></div>
+        <div class="field"><label>状态</label>
+          <select id="arStatus">
+            <option value="">全部</option><option value="0">草稿</option><option value="1">待审</option>
+            <option value="2">已发布</option><option value="3">已下架</option>
+          </select></div>
+        <button class="btn" id="arSearch">查询</button>
+        <div class="spacer"></div>
+        <button class="btn" id="arBatchPub" disabled>批量发布</button>
+        <button class="btn" id="arBatchOff" disabled>批量下架</button>
+        <button class="btn btn-primary" id="arAdd">＋ 新增文章</button>
+      </div>
+      <div id="artBox">${skeleton()}</div>
+      <div class="pager" id="artPager"></div>
+    </div>`;
+
+  /** 行内按钮按状态给：草稿只能提交审核，已发布只能下架，已下架只能删。 */
+  function rowActions(a) {
+    const acts = [];
+    if (a.status === 0 || a.status === 1) acts.push(`<button class="btn btn-sm" data-aedit="${a.articleId}">编辑</button>`);
+    if (a.status === 0) acts.push(`<button class="btn btn-sm" data-asubmit="${a.articleId}">提交审核</button>`);
+    if (a.status === 1) acts.push(`<button class="btn btn-sm" data-apub="${a.articleId}">发布</button>`);
+    if (a.status === 2) acts.push(`<button class="btn btn-sm" data-aoff="${a.articleId}">下架</button>`);
+    if (a.status !== 2) acts.push(`<button class="btn btn-sm btn-danger" data-adel="${a.articleId}">删除</button>`);
+    return acts.join('');
+  }
+
+  function selectedIds() {
+    return [...document.querySelectorAll('#artBox .achk:checked')].map(x => Number(x.value));
+  }
+
+  function syncBatch() {
+    const n = selectedIds().length;
+    const pub = $('#arBatchPub'), off = $('#arBatchOff');
+    if (pub) { pub.disabled = n === 0; pub.textContent = n ? `批量发布（${n}）` : '批量发布'; }
+    if (off) { off.disabled = n === 0; off.textContent = n ? `批量下架（${n}）` : '批量下架'; }
+  }
+
+  async function openEditor(id) {
+    let a = { title: '', categoryId: '', content: '', version: 0, status: 0 };
+    if (id) a = await api('/articles/' + id);
+    const opts = flat.map(c => {
+      const sel = String(a.categoryId) === String(c.categoryId) ? ' selected' : '';
+      const dis = (c.status === 0 && !sel) ? ' disabled' : '';
+      return `<option value="${c.categoryId}"${sel}${dis}>${'　'.repeat(c.depth)}${esc(c.categoryName)}${c.status === 0 ? '（停用）' : ''}</option>`;
+    }).join('');
+    openDialog(id ? '编辑文章 #' + id : '新增文章', `
+      <div class="field"><label>标题 *</label>
+        <input name="title" value="${esc(a.title)}" required maxlength="120"></div>
+      <div class="field"><label>分类 *</label>
+        <select name="categoryId" required><option value="">请选择</option>${opts}</select></div>
+      <div class="field"><label>正文 *</label>
+        <textarea name="content" required maxlength="20000">${esc(a.content)}</textarea></div>
+      ${id ? '<p class="hint" style="color:var(--text-2);font-size:12px">保存时校验版本号：若期间被他人修改，会提示刷新后重试。</p>' : ''}
+    `, async (fd) => {
+      const body = {
+        title: String(fd.get('title')).trim(),
+        categoryId: Number(fd.get('categoryId')),
+        content: String(fd.get('content'))
+      };
+      if (id) {
+        body.articleId = id;
+        body.version = a.version;
+        await api('/articles', { method: 'PUT', body });
+        toast('已保存');
+      } else {
+        await api('/articles', { method: 'POST', body });
+        toast('已保存为草稿');
+      }
+      load();
+    }, id ? '保存' : '创建草稿');
+  }
+
+  async function action(path, okText) {
+    try { await api(path, { method: 'PUT' }); toast(okText); load(); }
+    catch (e) { toast(e.message, true); }
+  }
+
+  async function load() {
+    const q = new URLSearchParams({ page: st.page, size: st.size });
+    if (st.title) q.set('title', st.title);
+    if (st.categoryId) q.set('categoryId', st.categoryId);
+    if (st.status !== '') q.set('status', st.status);
+    try {
+      const p = await api('/articles?' + q);
+      const pg = pageOf(p);
+      $('#artBox').innerHTML = p.records.length ? `
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th style="width:34px"><input type="checkbox" id="arAll" title="全选本页"></th>
+            <th>ID</th><th>标题</th><th>分类</th><th>状态</th><th>作者</th><th>更新时间</th><th>操作</th>
+          </tr></thead>
+          <tbody>${p.records.map(a => `
+            <tr>
+              <td><input type="checkbox" class="achk" value="${a.articleId}"></td>
+              <td>${idTag(a.articleId)}</td>
+              <td><strong>${esc(a.title)}</strong></td>
+              <td>${esc(a.categoryName || '—')}</td>
+              <td>${badge(STATUS_ART, a.status)}</td>
+              <td>${esc(a.author || '—')}</td>
+              <td>${esc((a.updateTime || '').replace('T', ' ').slice(0, 16))}</td>
+              <td class="actions">${rowActions(a)}</td>
+            </tr>`).join('')}</tbody>
+        </table></div>` : `<div class="empty">没有符合条件的文章</div>`;
+
+      $('#artPager').innerHTML = `<span>共 ${pg.total} 条</span><span class="range">第 ${pg.current} / ${pg.pages} 页</span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm" id="arPrev" ${pg.current <= 1 ? 'disabled' : ''}>上一页</button>
+        <button class="btn btn-sm" id="arNext" ${pg.current >= pg.pages ? 'disabled' : ''}>下一页</button>`;
+      const prev = $('#arPrev'), next = $('#arNext');
+      if (prev) prev.onclick = () => { st.page--; load(); };
+      if (next) next.onclick = () => { st.page++; load(); };
+
+      const all = $('#arAll');
+      if (all) all.onchange = () => {
+        document.querySelectorAll('#artBox .achk').forEach(x => { x.checked = all.checked; });
+        syncBatch();
+      };
+      document.querySelectorAll('#artBox .achk').forEach(x => x.onchange = syncBatch);
+
+      document.querySelectorAll('[data-aedit]').forEach(b => b.onclick = () => {
+        openEditor(Number(b.dataset.aedit)).catch(e => toast(e.message, true));
+      });
+      document.querySelectorAll('[data-asubmit]').forEach(b => b.onclick = () => action('/articles/' + b.dataset.asubmit + '/submit', '已提交审核'));
+      document.querySelectorAll('[data-apub]').forEach(b => b.onclick = () => action('/articles/' + b.dataset.apub + '/publish', '已发布'));
+      document.querySelectorAll('[data-aoff]').forEach(b => b.onclick = () => action('/articles/' + b.dataset.aoff + '/offline', '已下架'));
+      document.querySelectorAll('[data-adel]').forEach(b => b.onclick = async () => {
+        if (!await confirmDialog('删除这篇文章？（逻辑删除，库中保留记录）', '删除')) return;
+        try { await api('/articles/' + b.dataset.adel, { method: 'DELETE' }); toast('已删除'); load(); }
+        catch (e) { toast(e.message, true); }
+      });
+      syncBatch();
+      applyArtPermissions();
+    } catch (e) {
+      $('#artBox').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+
+  /** 文章的写入口分两档：art:write 只有编辑/提交/删除，art:audit 才有发布与下架。 */
+  function applyArtPermissions() {
+    if (!can('art:write')) {
+      document.querySelectorAll('#artBox [data-aedit], #artBox [data-asubmit], #artBox [data-adel]')
+        .forEach(b => b.remove());
+      const add = $('#arAdd');
+      if (add) add.classList.add('hidden');
+    }
+    if (!can('art:audit')) {
+      document.querySelectorAll('#artBox [data-apub], #artBox [data-aoff]').forEach(b => b.remove());
+      ['#arBatchPub', '#arBatchOff'].forEach(s => { const el = $(s); if (el) el.classList.add('hidden'); });
+    }
+    // 两档权限都没有时，「操作」列整体移除；只移除表头会造成列错位，
+    // 因此以「还有没有行内按钮」为准，而不是以权限为准。
+    const left = document.querySelector('#artBox [data-aedit], #artBox [data-asubmit], ' +
+      '#artBox [data-adel], #artBox [data-apub], #artBox [data-aoff]');
+    if (!left) {
+      document.querySelectorAll('#artBox thead th:last-child').forEach(x => x.remove());
+      document.querySelectorAll('#artBox tbody tr').forEach(tr => {
+        const last = tr.lastElementChild;
+        if (last && last.tagName === 'TD' && last.children.length === 0) last.remove();
+      });
+    }
+  }
+
+  $('#arSearch').onclick = () => {
+    st.title = $('#arTitle').value.trim();
+    st.categoryId = $('#arCat').value;
+    st.status = $('#arStatus').value;
+    st.page = 1;
+    load();
+  };
+  $('#arTitle').onkeydown = (e) => { if (e.key === 'Enter') $('#arSearch').click(); };
+  $('#arAdd').onclick = () => openEditor(null).catch(e => toast(e.message, true));
+  $('#arBatchPub').onclick = async () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    try {
+      const n = await api('/articles/batch/publish', { method: 'PUT', body: ids });
+      toast(`已发布 ${n} 篇`); load();
+    } catch (e) { toast(e.message, true); }
+  };
+  $('#arBatchOff').onclick = async () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    try {
+      const n = await api('/articles/batch/offline', { method: 'PUT', body: ids });
+      toast(`已下架 ${n} 篇`); load();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  await load();
 };
 
 /* ===================== 启动 ===================== */

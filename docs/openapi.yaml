@@ -42,6 +42,10 @@ tags:
     description: 写操作自动落库，只读查询；无任何写入接口
   - name: 权限管理
     description: 角色、权限点与账号角色分配；接口级鉴权由 AOP 切面完成
+  - name: 内容分类
+    description: 多级分类树；最多 3 层，禁止成环，同级不允许重名
+  - name: 内容文章
+    description: 文章状态机（草稿→待审→发布→下架）；编辑带乐观锁，发布与下架需 art:audit
 
 security:
   - cookieAuth: []
@@ -1082,6 +1086,435 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /register:
+    post:
+      tags: [认证]
+      summary: 自助注册
+      description: |
+        无需登录（拦截器放行）。固定发放 **VIEWER** 角色、状态启用；
+        请求体里没有可以指定角色或状态的字段——开放接口不能让调用方决定自己的权限。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterInput' }
+      responses:
+        '200':
+          description: 成功，或业务失败（用户名重复 / 口令长度或字符集不合规）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+
+  /attendance/months:
+    get:
+      tags: [考勤管理]
+      summary: 有考勤数据的月份
+      description: 倒序，最多 12 个。跨月后当月通常是空的，前端用它回落到最近有数据的月份。
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { type: string, example: '2026-11' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /salaries/months:
+    get:
+      tags: [薪资管理]
+      summary: 有薪资记录的月份
+      description: 倒序，最多 12 个，用途同 `/attendance/months`。
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { type: string, example: '2026-10' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /categories:
+    get:
+      tags: [内容分类]
+      summary: 分类树
+      description: 返回嵌套结构（`children`），同级按 `sortNo` 升序。需要 `cat:read`。
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+    post:
+      tags: [内容分类]
+      summary: 新增分类
+      description: |
+        需要 `cat:write`。`parentId` 省略或为 null 表示根分类；
+        父级不存在、超过 3 层、同级重名都会被拒绝。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryInput' }
+      responses:
+        '200':
+          description: 成功，或业务失败（父级不存在 / 层级超限 / 同级重名）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /categories/all:
+    get:
+      tags: [内容分类]
+      summary: 扁平分类列表
+      description: 含停用项，供文章表单的下拉框使用。
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /categories/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 分类 ID
+        schema: { type: integer, example: 3 }
+    get:
+      tags: [内容分类]
+      summary: 单条查询
+      responses:
+        '200':
+          description: 成功，或业务失败（分类不存在）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [内容分类]
+      summary: 删除分类
+      description: 仍有子分类或未删除的文章时拒绝删除。
+      responses:
+        '200':
+          description: 成功，或业务失败（仍有子分类 / 仍有文章）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [内容分类]
+      summary: 修改分类
+      description: 必须带 `categoryId`。把父级改成自己的子孙会返回成环错误。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryInput' }
+      responses:
+        '200':
+          description: 成功，或业务失败（成环 / 层级超限 / 同级重名）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /categories/{id}/status:
+    put:
+      tags: [内容分类]
+      summary: 启用 / 停用分类
+      description: 停用后不能再挂新文章，历史文章不受影响。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, example: 5 }
+        - name: status
+          in: query
+          required: true
+          description: 1 启用 / 0 停用
+          schema: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          description: 成功，或业务失败（状态值非法）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles:
+    get:
+      tags: [内容文章]
+      summary: 分页 + 多条件查询
+      description: |
+        列表**不返回正文**（`content` 为 null），编辑时按 ID 单独取详情以拿到版本号。
+        `size` 上限 100。
+      parameters:
+        - name: title
+          in: query
+          description: 标题，前后模糊
+          schema: { type: string, example: AOP }
+        - name: categoryId
+          in: query
+          description: 分类精确匹配
+          schema: { type: integer, example: 3 }
+        - name: status
+          in: query
+          description: '0 草稿 / 1 待审 / 2 已发布 / 3 已下架'
+          schema: { type: integer, enum: [0, 1, 2, 3] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 10, maximum: 100 }
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          total: { type: integer, example: 8 }
+                          records:
+                            type: array
+                            items: { $ref: '#/components/schemas/Article' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+    post:
+      tags: [内容文章]
+      summary: 新建文章（落库即草稿）
+      description: |
+        需要 `art:write`。`status`、`author`、`publishTime` 由服务端维护，
+        请求体里传了也会被忽略；作者取登录账号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArticleInput' }
+      responses:
+        '200':
+          description: 成功，或业务失败（分类不存在 / 分类已停用 / 字段校验失败）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+    put:
+      tags: [内容文章]
+      summary: 编辑文章（乐观锁）
+      description: |
+        需要 `art:write`。仅草稿与待审可编辑；必须回传读取时的 `version`，
+        版本不匹配返回「该文章已被他人修改，请刷新后重试」。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArticleUpdateInput' }
+      responses:
+        '200':
+          description: 成功，或业务失败（状态不允许 / 版本冲突）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 文章 ID
+        schema: { type: integer, example: 1 }
+    get:
+      tags: [内容文章]
+      summary: 文章详情
+      description: 返回完整正文与当前 `version`。
+      responses:
+        '200':
+          description: 成功，或业务失败（文章不存在）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Article' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [内容文章]
+      summary: 删除文章（逻辑删除）
+      description: 已发布的文章需先下架。
+      responses:
+        '200':
+          description: 成功，或业务失败（已发布未下架）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/{id}/submit:
+    put:
+      tags: [内容文章]
+      summary: 提交审核（草稿 → 待审）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, example: 1 }
+      responses:
+        '200':
+          description: 成功，或业务失败（只有草稿可以提交审核）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/{id}/publish:
+    put:
+      tags: [内容文章]
+      summary: 发布（待审 → 已发布）
+      description: 需要 `art:audit`；发布时写入 `publishTime`。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, example: 1 }
+      responses:
+        '200':
+          description: 成功，或业务失败（只有待审的文章可以发布）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/{id}/offline:
+    put:
+      tags: [内容文章]
+      summary: 下架（已发布 → 已下架）
+      description: 需要 `art:audit`。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, example: 1 }
+      responses:
+        '200':
+          description: 成功，或业务失败（只有已发布的文章可以下架）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/batch/publish:
+    put:
+      tags: [内容文章]
+      summary: 批量发布
+      description: 需要 `art:audit`。要求全部为待审，任一不合规则整批拒绝并列出标题。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { type: integer }
+              example: [3, 7]
+      responses:
+        '200':
+          description: 成功，返回影响条数；或业务失败（空数组 / 存在非待审）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data: { type: integer, example: 2 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /articles/batch/offline:
+    put:
+      tags: [内容文章]
+      summary: 批量下架
+      description: 需要 `art:audit`。要求全部为已发布。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { type: integer }
+              example: [3, 7]
+      responses:
+        '200':
+          description: 成功，返回影响条数；或业务失败（空数组 / 存在非已发布）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - type: object
+                    properties:
+                      data: { type: integer, example: 2 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -1471,3 +1904,108 @@ components:
         userId: { type: integer, example: 1 }
         username: { type: string, example: admin }
         displayName: { type: string, example: 系统管理员 }
+
+    RegisterInput:
+      type: object
+      description: 自助注册请求；没有角色/状态字段，服务端固定发 VIEWER
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          pattern: '^[A-Za-z0-9_]{3,20}$'
+          description: 3-20 位字母、数字或下划线
+          example: zhangsan
+        password:
+          type: string
+          format: password
+          minLength: 6
+          maxLength: 32
+          description: 6-32 位字母、数字或下划线
+          example: abc123456
+        displayName:
+          type: string
+          maxLength: 50
+          description: 可省略，缺省用用户名
+          example: 张三
+
+    Category:
+      type: object
+      properties:
+        categoryId: { type: integer, example: 3 }
+        parentId:
+          type: integer
+          nullable: true
+          description: null 表示根分类
+          example: 1
+        categoryName: { type: string, example: 后端开发 }
+        sortNo: { type: integer, description: 同级排序号，小的在前, example: 10 }
+        status: { type: integer, description: '1 启用 / 0 停用', enum: [0, 1], example: 1 }
+        children:
+          type: array
+          description: 子分类；叶子节点为空数组
+          items: { $ref: '#/components/schemas/Category' }
+
+    CategoryInput:
+      type: object
+      required: [categoryName]
+      properties:
+        categoryId:
+          type: integer
+          description: 修改时必填
+          example: 3
+        parentId:
+          type: integer
+          nullable: true
+          description: 省略或 null 表示根分类
+          example: 1
+        categoryName:
+          type: string
+          maxLength: 50
+          example: 后端开发
+        sortNo: { type: integer, minimum: 0, default: 0, example: 10 }
+        status: { type: integer, enum: [0, 1], default: 1, example: 1 }
+
+    Article:
+      type: object
+      description: 列表接口不返回 content（为 null），详情接口返回完整正文
+      properties:
+        articleId: { type: integer, example: 1 }
+        title: { type: string, example: AOP 切面在权限校验中的落地 }
+        categoryId: { type: integer, example: 3 }
+        categoryName: { type: string, description: 列表回填, example: 后端开发 }
+        author: { type: string, description: 创建人账号，取自登录态, example: admin }
+        content: { type: string, nullable: true, example: 正文内容 }
+        status:
+          type: integer
+          description: '0 草稿 / 1 待审 / 2 已发布 / 3 已下架'
+          enum: [0, 1, 2, 3]
+          example: 2
+        publishTime:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-11-02 10:00:00'
+        version: { type: integer, description: 乐观锁版本号, example: 0 }
+        createTime: { type: string, format: date-time }
+        updateTime: { type: string, format: date-time }
+
+    ArticleInput:
+      type: object
+      required: [title, categoryId, content]
+      properties:
+        title: { type: string, maxLength: 120, example: 标题 }
+        categoryId: { type: integer, example: 3 }
+        content: { type: string, maxLength: 20000, example: 正文 }
+
+    ArticleUpdateInput:
+      type: object
+      required: [articleId, title, categoryId, content, version]
+      properties:
+        articleId: { type: integer, example: 1 }
+        title: { type: string, maxLength: 120, example: 标题 }
+        categoryId: { type: integer, example: 3 }
+        content: { type: string, maxLength: 20000, example: 正文 }
+        version:
+          type: integer
+          description: 读取详情时拿到的版本号；不匹配则拒绝更新
+          example: 0

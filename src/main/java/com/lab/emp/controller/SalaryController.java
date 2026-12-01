@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.Valid;
+import java.util.List;
 
 /**
  * 薪资接口。
@@ -43,6 +44,12 @@ public class SalaryController {
         return Result.ok(salaryService.page(empId, month, page, size));
     }
 
+    /** 有薪资记录的月份，倒序；供前端在跨月后回落到最近有数据的月份。 */
+    @RequirePermission("sal:read")
+    @GetMapping("/months")
+    public Result<List<String>> months() {
+        return Result.ok(salaryService.months());
+    }
     @RequirePermission("sal:read")
     @GetMapping("/{id}")
     public Result<SalaryRecord> get(@PathVariable("id") Integer id) {

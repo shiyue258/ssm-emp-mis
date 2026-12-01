@@ -20,6 +20,8 @@ CREATE DATABASE IF NOT EXISTS ssm_emp
 
 USE ssm_emp;
 
+DROP TABLE IF EXISTS article;
+DROP TABLE IF EXISTS category;
 DROP TABLE IF EXISTS emp;
 
 -- ----------------------------------------------------------------------------
@@ -280,6 +282,79 @@ FROM emp
 WHERE deleted = 0;
 
 -- ----------------------------------------------------------------------------
+-- category 内容分类（多级树）
+--   parent_id 用 NULL 表示根分类，而不是 0：自引用外键要求父值必须是已存在的主键，
+--   0 不是合法主键，写死的 0 会被外键直接拒绝。
+--   代价是 MySQL 的唯一索引不约束 NULL，两个同名的根分类不会被数据库拦下，
+--   因此根层同名由 CategoryServiceImpl 的预检查负责（子层同名仍由唯一键兜底）。
+--   停用分类不允许再挂新文章，但已有文章不受影响——停用是「不再新增」，
+--   不是「把历史内容一起下架」。
+-- ----------------------------------------------------------------------------
+CREATE TABLE category (
+    category_id   INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '分类ID',
+    parent_id     INT UNSIGNED NULL                    COMMENT '父分类ID，NULL 表示根',
+    category_name VARCHAR(50)  NOT NULL                COMMENT '分类名称',
+    sort_no       INT          NOT NULL DEFAULT 0      COMMENT '同级排序号，小的在前',
+    status        TINYINT      NOT NULL DEFAULT 1      COMMENT '状态：1 启用 / 0 停用',
+    create_time   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (category_id),
+    UNIQUE KEY uk_cat_parent_name (parent_id, category_name),
+    KEY idx_cat_parent (parent_id),
+    CONSTRAINT fk_category_parent FOREIGN KEY (parent_id) REFERENCES category (category_id),
+    CONSTRAINT chk_category_status CHECK (status IN (0, 1))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '内容分类';
+
+-- ----------------------------------------------------------------------------
+-- article 文章表
+--   status 是一条单向为主的状态机：0 草稿 → 1 待审 → 2 已发布 → 3 已下架。
+--   流转由 ArticleServiceImpl 判定，控制器不判——状态规则一旦散落到接口层，
+--   新增一个入口就要重写一遍，迟早出现「某条路径能绕过审核」。
+--   version 是 MyBatis-Plus 的乐观锁字段：两人同时编辑同一篇时，后提交的那个
+--   会因版本号不匹配而更新 0 行，由服务层翻译成「已被他人修改，请刷新」。
+--   deleted 与 emp 一致，用逻辑删除保留历史；物理删除只留给测试脚本清理。
+-- ----------------------------------------------------------------------------
+CREATE TABLE article (
+    article_id   INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '文章ID',
+    title        VARCHAR(120) NOT NULL                COMMENT '标题',
+    category_id  INT UNSIGNED NOT NULL                COMMENT '所属分类ID',
+    author       VARCHAR(50)  NOT NULL                COMMENT '创建人账号，取登录态而非前端传值',
+    content      TEXT         NOT NULL                COMMENT '正文',
+    status       TINYINT      NOT NULL DEFAULT 0      COMMENT '0 草稿 / 1 待审 / 2 已发布 / 3 已下架',
+    publish_time DATETIME     NULL                    COMMENT '最近一次发布时间',
+    version      INT          NOT NULL DEFAULT 0      COMMENT '乐观锁版本号',
+    deleted      TINYINT      NOT NULL DEFAULT 0      COMMENT '逻辑删除：0 正常 / 1 已删',
+    create_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (article_id),
+    KEY idx_article_category (category_id),
+    KEY idx_article_status (status),
+    KEY idx_article_publish (publish_time),
+    CONSTRAINT fk_article_category FOREIGN KEY (category_id) REFERENCES category (category_id),
+    CONSTRAINT chk_article_status CHECK (status IN (0, 1, 2, 3))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '文章';
+
+-- 种子：两层分类（技术中心 / 产品中心），外加一个停用分类用于演示「启停」
+INSERT INTO category (category_id, parent_id, category_name, sort_no, status, create_time, update_time) VALUES
+(1, NULL, '技术中心', 10, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+(2, NULL, '产品中心', 20, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+(3, 1,    '后端开发', 10, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+(4, 1,    '前端开发', 20, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+(5, 2,    '产品设计', 10, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+(6, NULL, '归档专区', 90, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+
+-- 种子：8 篇文章，覆盖 4 种状态，便于直接演示状态机与批量发布/下架
+INSERT INTO article (title, category_id, author, content, status, publish_time, version, deleted, create_time, update_time) VALUES
+('AOP 切面在权限校验中的落地', 3, 'admin', '从 @RequirePermission 注解到切面织入，说明为什么规则要跟着方法走。', 2, '2026-11-02 10:00:00', 0, 0, '2026-11-01 09:00:00', '2026-11-02 10:00:00'),
+('MyBatis-Plus 分页插件实践', 3, 'admin', '分页插件如何改写 SQL，以及 count 查询的两种策略。', 2, '2026-11-03 11:30:00', 0, 0, '2026-11-01 09:30:00', '2026-11-03 11:30:00'),
+('零依赖单页的组件组织方式', 4, 'admin', '不用框架时，如何用函数与模板字符串拆出可维护的视图。', 1, NULL, 0, 0, '2026-11-10 14:00:00', '2026-11-10 14:00:00'),
+('需求评审流程复盘', 5, 'admin', '评审前要准备什么、哪些结论必须落到文档里。', 0, NULL, 0, 0, '2026-11-12 09:00:00', '2026-11-12 09:00:00'),
+('旧系统迁移的三个坑', 3, 'admin', '字符集、时区、事务边界，迁移时最容易忽略的三件事。', 3, '2026-10-20 16:00:00', 0, 0, '2026-10-18 09:00:00', '2026-11-05 09:00:00'),
+('组件库设计原则草稿', 4, 'admin', '一致、可组合、可测试。', 0, NULL, 0, 0, '2026-11-15 10:00:00', '2026-11-15 10:00:00'),
+('季度产品规划要点', 5, 'admin', '按季度拆分目标，避免一次性承诺过多。', 1, NULL, 0, 0, '2026-11-16 15:00:00', '2026-11-16 15:00:00'),
+('归档：旧版使用说明', 6, 'admin', '迁移前的使用说明，仅作历史留存。', 2, '2026-09-01 09:00:00', 0, 0, '2026-08-25 09:00:00', '2026-09-01 09:00:00');
+
+-- ----------------------------------------------------------------------------
 -- 权限模型：role / user_role / permission / role_permission
 --   评分表要求「角色分配及细粒度权限拦截；基于 Spring AOP 实现接口权限校验」。
 --   权限粒度到「接口动作」（如 emp:write），由 @RequirePermission 注解 + 切面校验，
@@ -329,9 +404,11 @@ CREATE TABLE role_permission (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '角色-权限关联';
 
 INSERT INTO role (role_code, role_name, remark) VALUES
-('ADMIN', '系统管理员', '全部权限'),
-('HR',    '人事专员',   '员工、部门、考勤、薪资的读写'),
-('VIEWER','只读用户',   '仅查询，不能改动数据');
+('ADMIN',   '系统管理员', '全部权限'),
+('HR',      '人事专员',   '员工、部门、考勤、薪资的读写'),
+('EDITOR',  '内容编辑',   '分类与文章的维护，不能发布'),
+('REVIEWER','内容审核',   '只读内容 + 审核发布/下架'),
+('VIEWER',  '只读用户',   '仅查询，不能改动数据');
 
 INSERT INTO permission (perm_code, perm_name, module) VALUES
 ('emp:read',   '查看员工', '员工'),
@@ -345,9 +422,14 @@ INSERT INTO permission (perm_code, perm_name, module) VALUES
 ('user:read',  '查看账号', '账号'),
 ('user:write', '维护账号', '账号'),
 ('role:write', '维护角色权限', '权限'),
-('log:read',   '查看审计', '审计');
--- 说明：权限点只允许对应「真实存在的校验」。分类/文章的权限点待相应模块实现时一并加入，
--- 否则会出现「有权限点、无接口」的僵尸数据，分配界面里看着有、勾了毫无作用。
+('log:read',   '查看审计', '审计'),
+('cat:read',   '查看分类', '内容'),
+('cat:write',  '维护分类', '内容'),
+('art:read',   '查看文章', '内容'),
+('art:write',  '维护文章', '内容'),
+('art:audit',  '审核发布/下架', '内容');
+-- 说明：权限点只允许对应「真实存在的校验」。分类/文章的 5 个权限点随模块一起加入，
+-- 保证「分配界面上看到的，勾了都有用」——不做无接口的僵尸权限点。
 
 -- 管理员拥有全部权限；hr01 只有人事相关；viewer01 只读
 INSERT INTO role_permission (role_id, perm_id)
@@ -360,18 +442,36 @@ WHERE r.role_code = 'HR';
 
 INSERT INTO role_permission (role_id, perm_id)
 SELECT r.role_id, p.perm_id FROM role r JOIN permission p
-  ON p.perm_code IN ('emp:read','dept:read','att:read','sal:read','log:read')
+  ON p.perm_code IN ('emp:read','dept:read','att:read','sal:read','log:read','cat:read','art:read')
 WHERE r.role_code = 'VIEWER';
 
--- 示例账号：hr01 / viewer01，口令均为 123456
+-- 内容编辑：能建能改，但没有 art:audit，发布/下架必须走审核角色
+INSERT INTO role_permission (role_id, perm_id)
+SELECT r.role_id, p.perm_id FROM role r JOIN permission p
+  ON p.perm_code IN ('cat:read','cat:write','art:read','art:write')
+WHERE r.role_code = 'EDITOR';
+
+-- 内容审核：只读内容 + 发布/下架，不给编辑权，避免「自己写自己审」
+INSERT INTO role_permission (role_id, perm_id)
+SELECT r.role_id, p.perm_id FROM role r JOIN permission p
+  ON p.perm_code IN ('cat:read','art:read','art:audit')
+WHERE r.role_code = 'REVIEWER';
+
+-- 示例账号：hr01 / editor01 / reviewer01 / viewer01，口令均为 123456
 INSERT INTO sys_user (username, password_hash, display_name, status, create_time) VALUES
 ('hr01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '人事专员', 1, '2026-01-01 00:00:00'),
+('editor01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '内容编辑', 1, '2026-01-01 00:00:00'),
+('reviewer01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '内容审核', 1, '2026-01-01 00:00:00'),
 ('viewer01', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', '只读用户', 1, '2026-01-01 00:00:00');
 
 INSERT INTO user_role (user_id, role_id)
 SELECT u.user_id, r.role_id FROM sys_user u JOIN role r ON r.role_code = 'ADMIN' WHERE u.username = 'admin';
 INSERT INTO user_role (user_id, role_id)
 SELECT u.user_id, r.role_id FROM sys_user u JOIN role r ON r.role_code = 'HR' WHERE u.username = 'hr01';
+INSERT INTO user_role (user_id, role_id)
+SELECT u.user_id, r.role_id FROM sys_user u JOIN role r ON r.role_code = 'EDITOR' WHERE u.username = 'editor01';
+INSERT INTO user_role (user_id, role_id)
+SELECT u.user_id, r.role_id FROM sys_user u JOIN role r ON r.role_code = 'REVIEWER' WHERE u.username = 'reviewer01';
 INSERT INTO user_role (user_id, role_id)
 SELECT u.user_id, r.role_id FROM sys_user u JOIN role r ON r.role_code = 'VIEWER' WHERE u.username = 'viewer01';
 

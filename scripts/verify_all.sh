@@ -64,6 +64,7 @@ printf "    审计含失败记录 : "; $MYSQL -e "select concat('失败=',sum(re
 echo
 echo "########## 五、考勤 ##########"
 printf "T01 列表           : "; curl -sS -b "$J" "$B/attendance" | jq -c '{total:.data.total}'
+printf "T01b 有数据月份    : "; curl -sS -b "$J" "$B/attendance/months" | jq -c '{months:.data}'
 printf "T02 月度汇总       : "; curl -sS -b "$J" -G "$B/attendance/summary" -d month=2026-11 | jq -c '{n:(.data|length),emp4:(.data[]|select(.empId==4)|{absentDays,attendanceRate})}'
 printf "T03 新增           : "; curl -sS -b "$J" -X POST "$B/attendance" -H 'Content-Type: application/json' -d '{"empId":7,"workDate":"2026-11-04","checkIn":"09:00:00","checkOut":"18:00:00","status":0,"remark":"补录"}' | jq -c '{code}'
 AID=$($MYSQL -e "select att_id from ssm_emp.attendance where emp_id=7 and work_date='2026-11-04';" 2>/dev/null | tr -d ' ')
@@ -85,6 +86,7 @@ printf "T11 清理 T07 残留   : "; curl -sS -b "$J" -X DELETE "$B/attendance/$
 echo
 echo "########## 六、薪资 ##########"
 printf "S01 列表           : "; curl -sS -b "$J" "$B/salaries" | jq -c '{total:.data.total}'
+printf "S01b 有数据月份    : "; curl -sS -b "$J" "$B/salaries/months" | jq -c '{months:.data}'
 printf "S02 生成 2026-11   : "; curl -sS -b "$J" -X POST "$B/salaries/generate" -G --data-urlencode "month=2026-11" | jq -c '{code,data}'
 printf "S03 重复生成       : "; curl -sS -b "$J" -X POST "$B/salaries/generate" -G --data-urlencode "month=2026-11" | jq -c '{code,data}'
 SID=$($MYSQL -e "select id from ssm_emp.salary_record where emp_id=1 and month='2026-11';" 2>/dev/null | tr -d ' ')

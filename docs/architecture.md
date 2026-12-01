@@ -37,7 +37,7 @@
                               └───────────────────┘
 ```
 
-表清单：`emp` / `dept` / `sys_user` / `attendance` / `salary_record` / `salary_standard` / `role` / `permission` / `user_role` / `role_permission` / `op_log`（11 张）。
+表清单：`emp` / `dept` / `sys_user` / `attendance` / `salary_record` / `salary_standard` / `category` / `article` / `role` / `permission` / `user_role` / `role_permission` / `op_log`（13 张）。
 
 ## 二、父子容器边界
 
@@ -118,18 +118,21 @@
 | 配置 | `SpringMvcConfig` | WebMvc、跨域、拦截器、Jackson 定制、静态资源与首页转发 |
 | 配置 | `MyMetaObjectHandler` | `createTime` / `updateTime` 自动填充 |
 | 表现层 | `HealthController` | 整合验收：`/health`、`/health/db` |
-| 表现层 | `AuthController` | `POST /login`、`POST /logout` |
+| 表现层 | `AuthController` | `POST /login`、`POST /logout`、`POST /register` |
 | 表现层 | `EmpController` / `DeptController` | 员工六接口、部门六接口（含部门员工查询） |
-| 表现层 | `AttendanceController` | 考勤六接口（含月度汇总） |
-| 表现层 | `SalaryController` | 薪资七接口（生成、重算、调整、发放、删除） |
+| 表现层 | `AttendanceController` | 考勤七接口（含月度汇总、有数据月份） |
+| 表现层 | `SalaryController` | 薪资八接口（生成、重算、调整、发放、删除、有数据月份） |
+| 表现层 | `CategoryController` / `ArticleController` | 分类七接口（树/扁平/启停）、文章十接口（状态机、批量发布下架） |
 | 表现层 | `UserController` / `OpLogController` | 账号六接口、审计查询（只读） |
 | 业务层 | `EmpServiceImpl` | 分页多条件、增改删、批量删除、部门校验、薪资标准写入 |
 | 业务层 | `DeptServiceImpl` | 部门 CRUD、删除前校验、改名级联 |
 | 业务层 | `AttendanceServiceImpl` | 状态推导、重复校验、月度汇总（两条查询避开 N+1） |
 | 业务层 | `SalaryServiceImpl` | 按标准取基数、按考勤扣款、幂等生成、重算、发放状态机 |
-| 业务层 | `UserServiceImpl` / `OpLogServiceImpl` | 账号防呆三道；审计写入（独立事务）与查询 |
+| 业务层 | `CategoryServiceImpl` | 树组装、深度与环检测、同级重名、删除守卫 |
+| 业务层 | `ArticleServiceImpl` | 状态机、条件更新、乐观锁冲突翻译、批量操作、分类名批量回填 |
+| 业务层 | `UserServiceImpl` / `OpLogServiceImpl` | 账号防呆三道、自助注册（固定 VIEWER）；审计写入（独立事务）与查询 |
 | 持久层 | 7 个 `BaseMapper` | `BaseMapper` 通用 CRUD，无 XML |
-| 模型 | `Emp` / `Dept` / `SysUser` / `Attendance` / `SalaryRecord` / `SalaryStandard` / `OpLog` | 表映射，均带 JSR-303 |
+| 模型 | `Emp` / `Dept` / `SysUser` / `Attendance` / `SalaryRecord` / `SalaryStandard` / `Category` / `Article` / `OpLog` | 表映射，均带 JSR-303；`Article` 带 `@Version` 与 `@TableLogic` |
 | 公共 | `Result` / `BusinessException` / `GlobalExceptionHandler` | 统一返回与九类异常出口 |
 | 公共 | `PasswordEncoder` / `SalaryRule` | 口令摘要；日薪与扣款规则（单一出处） |
 | 横切 | `LoginInterceptor` / `PermissionInterceptor` / `WebLogAspect` / `AuditAspect` / `PermissionAspect` | 登录校验、参数解析前鉴权、请求日志、操作审计、鉴权兜底 |

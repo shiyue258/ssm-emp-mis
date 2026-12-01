@@ -1,6 +1,7 @@
 package com.lab.emp.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lab.emp.common.BusinessException;
 import com.lab.emp.dto.AttendanceSummaryVO;
@@ -259,5 +260,28 @@ public class AttendanceServiceImpl implements AttendanceService {
         } catch (DateTimeParseException e) {
             throw new BusinessException("月份格式不正确，应为 YYYY-MM：" + month);
         }
+    }
+
+    /**
+     * 有数据的月份列表。
+     *
+     * <p>用 {@code group by} 而不是 {@code select distinct ... order by}：
+     * 数据量小的时候两者等价，但 group by 在口径上更明确——「按月份分组，取每组代表」，
+     * 加 limit 后也只是少扫几行，不会因为 distinct 与 order by 的临时表而多一次排序。
+     */
+    @Override
+    public List<String> months() {
+        List<Object> rows = attendanceMapper.selectObjs(new QueryWrapper<Attendance>()
+                .select("date_format(work_date, '%Y-%m') as m")
+                .groupBy("m")
+                .orderByDesc("m")
+                .last("limit 12"));
+        List<String> months = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            if (row != null) {
+                months.add(String.valueOf(row));
+            }
+        }
+        return months;
     }
 }

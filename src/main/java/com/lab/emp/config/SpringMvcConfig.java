@@ -148,7 +148,8 @@ public class SpringMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/**")
                 // 前端页面必须在登录前就能加载，否则会陷入「要登录才能打开登录页」的死锁。
                 // 页面本身不含数据，数据一律由受保护的接口提供，因此放行是安全的。
-                .excludePathPatterns("/login", "/health", "/health/db",
+                // /register 同理：需要注册的人一定还没有账号，不能要求先登录。
+                .excludePathPatterns("/login", "/register", "/health", "/health/db",
                         "/", "/index.html", "/favicon.ico");
 
         // 权限前置校验：让越权请求在参数解析（含 @Valid）之前就拿到 403。
