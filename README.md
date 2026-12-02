@@ -39,6 +39,7 @@
   - [4.5 考勤如何影响薪资](#45-考勤如何影响薪资)
   - [4.6 薪资标准：为什么不能直接用 emp.salary](#46-薪资标准为什么不能直接用-empsalary)
   - [4.7 权限模型：从「登录了」到「能不能做这件事」](#47-权限模型从登录了到能不能做这件事)
+  - [4.8 跨站请求伪造（CSRF）防护](#48-跨站请求伪造csrf防护)
 - [五、构建与运行](#五构建与运行)
   - [5.2 初始化数据库与构建](#52-初始化数据库与构建)
   - [5.3 部署到 Tomcat 9 与接口基址](#53-部署到-tomcat-9-与接口基址)
@@ -47,6 +48,8 @@
   - [5.6 事务失效三场景实验](#56-事务失效三场景实验)
   - [5.7 故障排查手册](#57-故障排查手册)
 - [六、评分点与工程产出的对照](#六评分点与工程产出的对照)
+  - [6.1 课程项目设计评分表（20 分）](#61-课程项目设计评分表20-分)
+  - [6.2 实验二报告（100 分）](#62-实验二报告100-分)
 - [七、路线图](#七路线图任务-27)
 - [八、与实验一的关系](#八与实验一的关系)
 - [九、曾经的设计决策与结论](#九曾经的设计决策与结论)
@@ -591,7 +594,8 @@ bash scripts/reset_db.sh    # 恢复回归基线（DROP 重建，演示数据一
 | :--- | :--- |
 | 源码 | `src/main/webapp/index.html`，单文件、零外部依赖（无 CDN、无前端构建） |
 | 技术 | 原生 HTML + CSS + `fetch`，直接调本工程 REST 接口 |
-| 覆盖 | 员工 / 部门 / 考勤 / 薪资 / 账号 / 审计六个页面，含分页、筛选、弹窗表单 |
+| 覆盖 | 员工 / 部门 / 考勤 / 薪资 / 分类 / 文章 / 账号 / 角色 / 审计九个视图，含分页、筛选、弹窗表单 |
+| 适配 | **仅桌面端**（`body{min-width:1100px}`）。窗口更窄时整页横向滚动，不做移动端布局——两套断点的维护成本高于收益 |
 | 登录 | 默认 `admin / 123456`；会话仍由 `LoginInterceptor` 校验，未登录访问接口返回 401 |
 
 界面只是接口的可视化外壳，业务规则全部在服务端：例如「部门下仍有员工不可删」「已发放薪资不可改」在页面上也会被后端拒绝并弹提示。
@@ -690,7 +694,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 | CSRF 防护 | ✅ 跨站 `Origin` 403、`Origin: null` 403、同源与无 Origin 均放行；`Set-Cookie: JSESSIONID=…; HttpOnly; SameSite=Lax` 已实测 |
 | 并发读 | ✅ 50 并发 × 20 次（1000 请求）：0 失败，P50 163ms / P95 347ms / P99 429ms，约 240 req/s |
 | 并发写（同月生成） | ✅ 8 个请求同时生成同一月份：**8/8 返回 200**，写入 42 条与在职人数一致，无重复行；靠数据库命名锁串行化 + `INSERT IGNORE` 兜底 |
-| 窄屏布局 | ✅ 390px 下 9 个视图零横向溢出、导航 9 项全部可见（≤760px 改为两行），表格在自身容器内横向滚动、操作列固定右侧 |
+| 桌面分辨率 | ✅ 1100 / 1280 / 1440 / 1680 / 1920 五档：导航零溢出、表格零横向滚动、页面零溢出；操作列始终吸附右侧 |
 | 响应耗时 | ✅ 查询 11–68 ms（首次含预编译）、写操作 60–96 ms；连续 60 次查询 0 失败，并发 10 请求全 200 |
 
 ### 5.6 事务失效三场景实验
@@ -726,7 +730,29 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 
 ## 六、评分点与工程产出的对照
 
-实验二报告满分 100 分，四个维度：环境与功能 40 + 问题排查 20 + AI 规范 20 + 报告质量 20。
+### 6.1 课程项目设计评分表（20 分）
+
+只列与**代码和界面**相关的考核点；需求分析文档、设计图、结题报告属材料类，按要求暂缓。
+
+| 考核点 | 分值 | 本工程落点 | 证据 |
+| :--- | --: | :--- | :--- |
+| 数据库架构设计 | 1.5 | 13 张表。用户/角色/权限/文章/分类/日志六表两两关联：`user_role`、`role_permission`、`article.category_id`、`op_log`；外键 6 处、索引与唯一键 13 个、CHECK 约束 14 条 | `sql/init.sql`（建表 + 约束 + 索引 + 表注释）、`docs/api.md` 各模块字段 |
+| 工程结构 | 0.5 | `controller / service / mapper / entity / dto / config / interceptor / aspect / common / exception` 十层，每个包有 `package-info.java` 声明职责与依赖方向 | 目录树、`package-info.java` |
+| 用户权限管理 | 2 | 注册（默认 VIEWER）、登录、退出；5 角色 17 权限点；`PermissionInterceptor` 在参数解析前判定 + `PermissionAspect` 兜底，均基于 `@RequirePermission` | `AuthController`、`RoleController`、`verify_perm*.sh` |
+| 内容分类管理 | 1.5 | 多级分类增删改、排序、启停；最多 3 层、环检测、有子节点或有关联文章时拒删；文章通过 `category_id` 绑定分类 | `CategoryServiceImpl`、`ContentDomainTest` |
+| 文章内容管理 | 1.5 | 新增/编辑/删除、批量发布与下架、分页、标题模糊 + 分类 + 状态三条件检索；草稿→待审→已发布→已下架状态机，`@Version` 乐观锁 | `ArticleServiceImpl`、`verify_cms.sh` |
+| 系统基础运维 | 1 | 操作日志（`AuditAspect` 自动落库，无写接口）、数据安全（口令 SHA-256、排序字段白名单、CSRF 同源校验）、6 个异常处理器统一返回、JSR-303 参数校验 | `op_log` 表、`GlobalExceptionHandler`、`CsrfInterceptor` |
+| 高级数据处理 | 1 | 分页高级查询（DTO + 条件构造器）、多维排序（白名单）、批量删除与批量发布、`@TableLogic` 逻辑删除、`MetaObjectHandler` 自动填充 | `EmpQueryDTO`、`verify_all.sh` |
+| MP 高级特性 | 1 | 条件构造器、分页插件、乐观锁、逻辑删除、字段自动填充、自定义 `@Insert`（`insertIgnore`） | `MybatisPlusConfig`、各 Mapper |
+| SQL 专项优化 | 1 | 考勤汇总由 N+1 收敛为 2 条查询（示范数据 204 条明细不再触发 205 条 SQL）；按查询条件建索引；生成/重算用命名锁避免并发死锁 | `AttendanceServiceImpl` 类注释、`verify_perf.sh` |
+| RESTful 与联调 | 1 | 67 个端点、`Result<T>` 统一结构、401/403/404/405 语义化状态码；`docs/openapi.yaml` 可直接导入 ApiFox（实际导入未做） | `docs/api.md`、`openapi.yaml` |
+| 编码规范 | 1 | 命名统一、关键决策写在类与方法注释里（为什么这么做、试过什么不行） | 全量源码 |
+| 工程化质量 | 1 | 分层单向依赖、职责单一；重复逻辑抽到 `SalaryRule`、`PageQuery` 等 | 源码 + 第 2 章 |
+| 健壮稳定性 | 1 | 17 个单测 + 8 个接口脚本 + 18 项界面用例；对抗性探测 40 余项；50 并发压测 0 失败 | 第 5.5 节、`scripts/verify_load.sh` |
+
+### 6.2 实验二报告（100 分）
+
+四个维度：环境与功能 40 + 问题排查 20 + AI 规范 20 + 报告质量 20。
 
 | 评分要点 | 本工程的落点 | 可提供的证据 |
 | :--- | :--- | :--- |
@@ -800,7 +826,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 ```
 
-**结论**：已自建完整脚本（建库、建表、4 条 CHECK、2 个索引、12 条种子数据），幂等性实测——连续导入两次行数恒为 12。
+**结论**：已自建完整脚本（建库、13 张表、14 条 CHECK、13 个索引与唯一键、种子数据），幂等性实测——连续导入两次行数恒为 12。
 
 ### 9.2 Mapper 用注解还是 XML
 
@@ -864,8 +890,9 @@ emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 | 2026-12-01 | 补齐内容管理域：`category`（多级树、排序、启停，最多 3 层、环检测、删除守卫）与 `article`（草稿→待审→发布→下架状态机、批量发布/下架、`@Version` 乐观锁、列表不返回正文）；新增 `POST /register`（默认 VIEWER）与登录页注册入口；权限点 12→17、角色 3→5（新增 EDITOR / REVIEWER）、界面 7→9 视图；接口 47→67 |
 | 2026-12-01 | 复检中修复三处界面缺陷：① `hideWrites` 权限串整体错位（考勤用 `sal:write`、薪资用 `user:write`、账号视图未调用），导致 HR 在薪资页看不到「调整/发放」；② 收敛只在进入视图时执行一次，翻页后只读用户的按钮会复现；③ 跨月后考勤/薪资默认查当月为空，新增 `GET /attendance/months`、`GET /salaries/months` 供前端回落到最近有数据的月份 |
 | 2026-12-02 | 缺陷排查（40 余项对抗性探测）修复三处：① `?page=abc` 曾把 Spring 的 `Failed to convert property value of type 'java.lang.String'...` 原样回给前端，改为统一提示「参数格式不正确：page」；② `GET /salaries?month=2026-1` 曾静默返回空列表，与生成接口口径不一致，现同样走 `normalizeMonth` 校验；③ 删完末页数据后界面停在「第 2 / 1 页」且无数据，新增 `fixPage()` 自动回落到最后一页。另确认 `size` 上限已由 `MAX_SIZE=100` 钳制、`?size=100000` 实际返回 100 条，非缺陷。`verify_all.sh` 补 X05/X06 两条回归用例 |
-| 2026-12-02 | 补三类加固：① **CSRF**——新增 `CsrfInterceptor`（写请求校验 Origin 同源，不同源 403）与 `META-INF/context.xml` 显式 `SameSite=Lax`；② **窄屏**——≤760px 导航改为两行换行，9 项全部可见（此前 4 项可见、5 项要滑动）；③ **并发**——`POST /salaries/generate` 改用 MySQL 命名锁串行化 + `INSERT IGNORE`，8 个并发请求由「7 个报错」变为 **8/8 成功且幂等**。单测增至 17 例（新增 `SalaryGenerateTest`），新增 `scripts/verify_load.sh`（50 并发 P95 与并发写校验） |
-| 2026-12-02 | 登录页视觉改版（纯外观）：左栏品牌区改为常规企业登录页做法——大标题「企业级 CMS 内容管理系统」+ 一句说明 + 版权行，去掉原先的功能清单；右栏改为「标识 + 产品名 → 登录」的层级，输入框加内嵌图标与聚焦光环，按钮改为渐变并加悬停反馈；≤940px 自动收起左栏为单列。id 与提交逻辑未动，18 项界面用例仍全通过 |
+| 2026-12-02 | 补三类加固：① **CSRF**——新增 `CsrfInterceptor`（写请求校验 Origin 同源，不同源 403）与 `META-INF/context.xml` 显式 `SameSite=Lax`；② **窄屏**——当时给导航加了 ≤760px 两行换行（已于同日晚些时候整体取消移动端适配，见下表）；③ **并发**——`POST /salaries/generate` 改用 MySQL 命名锁串行化 + `INSERT IGNORE`，8 个并发请求由「7 个报错」变为 **8/8 成功且幂等**。单测增至 17 例（新增 `SalaryGenerateTest`），新增 `scripts/verify_load.sh`（50 并发 P95 与并发写校验） |
+| 2026-12-02 | 登录页视觉改版（纯外观）：左栏品牌区改为常规企业登录页做法——大标题「企业级 CMS 内容管理系统」+ 一句说明 + 版权行，去掉原先的功能清单；右栏改为「标识 + 产品名 → 登录」的层级，输入框加内嵌图标与聚焦光环，按钮改为渐变并加悬停反馈。id 与提交逻辑未动，18 项界面用例仍全通过 |
+| 2026-12-02 | **取消移动端适配，改为桌面专用**：删除 `index.html` 里全部 4 个 `@media` 断点（登录 940px、薪资列 860px、紧凑 1100px、导航换行 760px）与为窄屏服务的隐藏滚动条规则，改为 `body{min-width:1100px}`——窗口更窄时整页横向滚动，而不是把表格与导航压变形；测试侧删除 `mobile_smoke.py`，`width_audit.py` 与 `login_visual.py` 改为只测桌面分辨率。1100–1920 五档实测零溢出，界面用例仍 18/18 |
 
 ---
 
