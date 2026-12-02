@@ -747,7 +747,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 | SQL 专项优化 | 1 | 考勤汇总由 N+1 收敛为 2 条查询（示范数据 204 条明细不再触发 205 条 SQL）；按查询条件建索引；生成/重算用命名锁避免并发死锁 | `AttendanceServiceImpl` 类注释、`verify_perf.sh` |
 | RESTful 与联调 | 1 | 67 个端点、`Result<T>` 统一结构、401/403/404/405 语义化状态码；`docs/openapi.yaml` 可直接导入 ApiFox（实际导入未做） | `docs/api.md`、`openapi.yaml` |
 | 编码规范 | 1 | 命名统一、关键决策写在类与方法注释里（为什么这么做、试过什么不行） | 全量源码 |
-| 工程化质量 | 1 | 分层单向依赖、职责单一；重复逻辑抽到 `SalaryRule`、`PageQuery` 等 | 源码 + 第 2 章 |
+| 工程化质量 | 1 | 分层单向依赖、职责单一；跨模块复用的规则收敛到 `common/`（`SalaryRule`、`Result`、`PasswordEncoder`） | 源码 + 第 4 章「工程结构」 |
 | 健壮稳定性 | 1 | 17 个单测 + 8 个接口脚本 + 18 项界面用例；对抗性探测 40 余项；50 并发压测 0 失败 | 第 5.5 节、`scripts/verify_load.sh` |
 
 ### 6.2 实验二报告（100 分）
