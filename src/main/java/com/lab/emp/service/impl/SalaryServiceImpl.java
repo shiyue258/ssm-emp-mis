@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -55,8 +56,11 @@ public class SalaryServiceImpl implements SalaryService {
     private static final int PENDING = 0;
     private static final int PAID = 1;
 
-    /** 等待同月生成任务让出命名锁的秒数；超过则认为确实有任务卡住了。 */
+    /** 等待同月薪资任务让出命名锁的秒数；超过则认为确实有任务卡住了。 */
     private static final int LOCK_WAIT_SECONDS = 10;
+
+    /** 命名锁前缀，与月份拼成完整锁名；生成与重算共用。 */
+    private static final String LOCK_KEY_PREFIX = "salary:month:";
 
     private final SalaryRecordMapper salaryRecordMapper;
     private final EmpMapper empMapper;
@@ -122,24 +126,33 @@ public class SalaryServiceImpl implements SalaryService {
     public SalaryGenerateResult generate(String month) {
         String normalized = normalizeMonth(month);
         YearMonth ym = YearMonth.parse(normalized);
+        return withMonthLock(normalized, () -> doGenerate(normalized, ym));
+    }
 
-        // 同一个月只允许一个批量任务在跑。批量生成会连续插入几十行，多个事务同时
-        // 插入同一索引区间必然死锁；而应用内的 synchronized 包不住事务提交
-        // （提交发生在方法返回之后），只能交给数据库裁决。
-        // 命名锁在事务提交后才释放，正好覆盖「读已有 → 逐条插入 → 提交」整个过程。
-        String lockKey = "salary:generate:" + normalized;
-        Integer locked = dbLockMapper.getLock(lockKey, LOCK_WAIT_SECONDS);
+    /**
+     * 同月薪资任务的互斥执行：加锁 → 执行 → 必定释放。
+     *
+     * <p>生成与重算都写同一批 `(emp_id, month)` 行，两者并发会出现「重算把刚生成的
+     * 记录当成已存在」「生成插入与重算更新互相等待」的情况，所以共用同一把锁。
+     *
+     * <p>为什么不用 {@code synchronized}：事务提交发生在方法返回<b>之后</b>，
+     * 方法内的锁一旦释放，提交可能还没落库，下一个请求读到的仍是旧数据。
+     * 命名锁由 MySQL 持有、随事务提交释放，正好覆盖整个事务。
+     */
+    private SalaryGenerateResult withMonthLock(String month, Supplier<SalaryGenerateResult> action) {
+        String key = LOCK_KEY_PREFIX + month;
+        Integer locked = dbLockMapper.getLock(key, LOCK_WAIT_SECONDS);
         if (locked == null || locked != 1) {
-            throw new BusinessException("该月薪资正在生成中，请稍后重试");
+            throw new BusinessException("该月薪资正在处理中，请稍后重试");
         }
         try {
-            return doGenerate(normalized, ym);
+            return action.get();
         } finally {
-            dbLockMapper.releaseLock(lockKey);
+            dbLockMapper.releaseLock(key);
         }
     }
 
-    /** 生成的实现。抽出来是为了让上面那段「加锁—释放」的结构一眼看清。 */
+    /** 生成的实现。抽出来是为了让上面「加锁—释放」的结构一眼看清。 */
     private SalaryGenerateResult doGenerate(String normalized, YearMonth ym) {
         // 在职员工：deleted = 0 由逻辑删除自动追加，这里只需状态过滤
         List<Emp> emps = empMapper.selectList(new LambdaQueryWrapper<Emp>()
@@ -148,9 +161,10 @@ public class SalaryServiceImpl implements SalaryService {
             throw new BusinessException("没有在职员工，无法生成薪资");
         }
 
-        // 「该月已有记录」只用于快速跳过。并发进来时（等锁期间别的请求已提交），
-        // 本事务的快照建立于加锁之前，可能仍是空集，因此插入一律用 INSERT IGNORE：
-        // 由唯一键 (emp_id, month) 做最终裁决，重复的那一条影响行数为 0，计入 skipped。
+        // 「该月已有记录」只用于快速跳过，不作为正确性的依据：
+        // 本事务在拿到命名锁之前就已开启，快照未必包含上一个持有者刚提交的行，
+        // 因此插入一律用 INSERT IGNORE——由唯一键 (emp_id, month) 做最终裁决，
+        // 重复的那一条影响行数为 0，计入 skipped。
         //
         // 单靠 INSERT IGNORE 不足以避免死锁：多个事务同时向同一索引区间插入，
         // 仍会互相等待形成环。所以并发控制靠上面的命名锁，IGNORE 只是最后一道保险。
@@ -218,7 +232,11 @@ public class SalaryServiceImpl implements SalaryService {
     public SalaryGenerateResult recalculate(String month) {
         String normalized = normalizeMonth(month);
         YearMonth ym = YearMonth.parse(normalized);
+        return withMonthLock(normalized, () -> doRecalculate(normalized, ym));
+    }
 
+    /** 重算的实现：只更新待发放记录，已发放的跳过。 */
+    private SalaryGenerateResult doRecalculate(String normalized, YearMonth ym) {
         List<SalaryRecord> records = salaryRecordMapper.selectList(new LambdaQueryWrapper<SalaryRecord>()
                 .eq(SalaryRecord::getMonth, normalized));
         if (records.isEmpty()) {

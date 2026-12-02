@@ -131,7 +131,7 @@ public class SpringMvcConfig implements WebMvcConfigurer {
     }
 
     /**
-     * 注册登录拦截器与权限拦截器。
+     * 注册三个拦截器：登录 → CSRF → 权限。
      *
      * <p>放行名单里必须包含 {@code /login}：否则「未登录不能访问」会把登录接口本身
      * 也拦掉，形成死锁。{@code /health} 两条同样放行——它们是给运维和部署脚本用的
@@ -140,8 +140,10 @@ public class SpringMvcConfig implements WebMvcConfigurer {
      * <p>没有放行 {@code /logout}：退出操作本身就要求已登录，
      * 未登录时调用返回 401 是合理语义。
      *
-     * <p>顺序不能颠倒：先判「有没有登录」，再判「能不能做这件事」。
-     * 反过来的话，未登录请求会因为查不到用户而走到权限分支，报出的原因就不准确。
+     * <p>顺序不能颠倒：先判「有没有登录」，再判「是不是本站发起的」，最后判
+     * 「能不能做这件事」。登录放最前，是为了让未登录请求拿到 401 而不是被 CSRF
+     * 或权限分支拦成 403；CSRF 在权限之前，是因为同源校验不查库，比判权限便宜，
+     * 没必要为伪造请求白查一次权限表。
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
