@@ -865,6 +865,7 @@ emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 | 2026-12-01 | 复检中修复三处界面缺陷：① `hideWrites` 权限串整体错位（考勤用 `sal:write`、薪资用 `user:write`、账号视图未调用），导致 HR 在薪资页看不到「调整/发放」；② 收敛只在进入视图时执行一次，翻页后只读用户的按钮会复现；③ 跨月后考勤/薪资默认查当月为空，新增 `GET /attendance/months`、`GET /salaries/months` 供前端回落到最近有数据的月份 |
 | 2026-12-02 | 缺陷排查（40 余项对抗性探测）修复三处：① `?page=abc` 曾把 Spring 的 `Failed to convert property value of type 'java.lang.String'...` 原样回给前端，改为统一提示「参数格式不正确：page」；② `GET /salaries?month=2026-1` 曾静默返回空列表，与生成接口口径不一致，现同样走 `normalizeMonth` 校验；③ 删完末页数据后界面停在「第 2 / 1 页」且无数据，新增 `fixPage()` 自动回落到最后一页。另确认 `size` 上限已由 `MAX_SIZE=100` 钳制、`?size=100000` 实际返回 100 条，非缺陷。`verify_all.sh` 补 X05/X06 两条回归用例 |
 | 2026-12-02 | 补三类加固：① **CSRF**——新增 `CsrfInterceptor`（写请求校验 Origin 同源，不同源 403）与 `META-INF/context.xml` 显式 `SameSite=Lax`；② **窄屏**——≤760px 导航改为两行换行，9 项全部可见（此前 4 项可见、5 项要滑动）；③ **并发**——`POST /salaries/generate` 改用 MySQL 命名锁串行化 + `INSERT IGNORE`，8 个并发请求由「7 个报错」变为 **8/8 成功且幂等**。单测增至 17 例（新增 `SalaryGenerateTest`），新增 `scripts/verify_load.sh`（50 并发 P95 与并发写校验） |
+| 2026-12-02 | 登录页视觉改版（纯外观）：左栏品牌区改为常规企业登录页做法——大标题「企业级 CMS 内容管理系统」+ 一句说明 + 版权行，去掉原先的功能清单；右栏改为「标识 + 产品名 → 登录」的层级，输入框加内嵌图标与聚焦光环，按钮改为渐变并加悬停反馈；≤940px 自动收起左栏为单列。id 与提交逻辑未动，18 项界面用例仍全通过 |
 
 ---
 
