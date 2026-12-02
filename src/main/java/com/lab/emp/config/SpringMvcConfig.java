@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.ser.LocalDateSerializer;
 import com.fasterxml.jackson.datatype.jsr310.ser.LocalDateTimeSerializer;
+import com.lab.emp.interceptor.CsrfInterceptor;
 import com.lab.emp.interceptor.LoginInterceptor;
 import com.lab.emp.interceptor.PermissionInterceptor;
 import org.springframework.context.annotation.ComponentScan;
@@ -151,6 +152,12 @@ public class SpringMvcConfig implements WebMvcConfigurer {
                 // /register 同理：需要注册的人一定还没有账号，不能要求先登录。
                 .excludePathPatterns("/login", "/register", "/health", "/health/db",
                         "/", "/index.html", "/favicon.ico");
+
+        // CSRF：放在登录之后、权限之前。
+        // 放在登录之后，是为了让「未登录 + 跨站」这类请求仍然得到 401 这种更准确的原因；
+        // 放在权限之前，是因为同源校验比查库判权限便宜，没必要为伪造请求白查一次。
+        registry.addInterceptor(new CsrfInterceptor())
+                .addPathPatterns("/**");
 
         // 权限前置校验：让越权请求在参数解析（含 @Valid）之前就拿到 403。
         // 无需单独配置放行名单——没有 @RequirePermission 的处理器会被直接跳过。

@@ -11,6 +11,7 @@ import com.lab.emp.entity.Emp;
 import com.lab.emp.entity.SalaryRecord;
 import com.lab.emp.entity.SalaryStandard;
 import com.lab.emp.mapper.AttendanceMapper;
+import com.lab.emp.mapper.DbLockMapper;
 import com.lab.emp.mapper.EmpMapper;
 import com.lab.emp.mapper.SalaryRecordMapper;
 import com.lab.emp.mapper.SalaryStandardMapper;
@@ -21,6 +22,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -53,18 +55,24 @@ public class SalaryServiceImpl implements SalaryService {
     private static final int PENDING = 0;
     private static final int PAID = 1;
 
+    /** 等待同月生成任务让出命名锁的秒数；超过则认为确实有任务卡住了。 */
+    private static final int LOCK_WAIT_SECONDS = 10;
+
     private final SalaryRecordMapper salaryRecordMapper;
     private final EmpMapper empMapper;
     private final AttendanceMapper attendanceMapper;
     private final SalaryStandardMapper salaryStandardMapper;
+    private final DbLockMapper dbLockMapper;
 
     public SalaryServiceImpl(SalaryRecordMapper salaryRecordMapper, EmpMapper empMapper,
                              AttendanceMapper attendanceMapper,
-                             SalaryStandardMapper salaryStandardMapper) {
+                             SalaryStandardMapper salaryStandardMapper,
+                             DbLockMapper dbLockMapper) {
         this.salaryRecordMapper = salaryRecordMapper;
         this.empMapper = empMapper;
         this.attendanceMapper = attendanceMapper;
         this.salaryStandardMapper = salaryStandardMapper;
+        this.dbLockMapper = dbLockMapper;
     }
 
     @Override
@@ -72,9 +80,13 @@ public class SalaryServiceImpl implements SalaryService {
         int pageNo = page < 1 ? 1 : page;
         int pageSize = size < 1 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
 
+        // 与生成/重算保持一致：传了月份就必须是 YYYY-MM。此前这里直接把原串拿去等值匹配，
+        // 传 "2026-1" 会静默返回空列表，看起来像「这个月没数据」，实际是格式错了。
+        String monthFilter = StringUtils.hasText(month) ? normalizeMonth(month) : null;
+
         LambdaQueryWrapper<SalaryRecord> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(empId != null, SalaryRecord::getEmpId, empId)
-                .eq(StringUtils.hasText(month), SalaryRecord::getMonth, month)
+                .eq(monthFilter != null, SalaryRecord::getMonth, monthFilter)
                 .orderByDesc(SalaryRecord::getMonth)
                 .orderByAsc(SalaryRecord::getEmpId);
         Page<SalaryRecord> result = salaryRecordMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
@@ -111,6 +123,24 @@ public class SalaryServiceImpl implements SalaryService {
         String normalized = normalizeMonth(month);
         YearMonth ym = YearMonth.parse(normalized);
 
+        // 同一个月只允许一个批量任务在跑。批量生成会连续插入几十行，多个事务同时
+        // 插入同一索引区间必然死锁；而应用内的 synchronized 包不住事务提交
+        // （提交发生在方法返回之后），只能交给数据库裁决。
+        // 命名锁在事务提交后才释放，正好覆盖「读已有 → 逐条插入 → 提交」整个过程。
+        String lockKey = "salary:generate:" + normalized;
+        Integer locked = dbLockMapper.getLock(lockKey, LOCK_WAIT_SECONDS);
+        if (locked == null || locked != 1) {
+            throw new BusinessException("该月薪资正在生成中，请稍后重试");
+        }
+        try {
+            return doGenerate(normalized, ym);
+        } finally {
+            dbLockMapper.releaseLock(lockKey);
+        }
+    }
+
+    /** 生成的实现。抽出来是为了让上面那段「加锁—释放」的结构一眼看清。 */
+    private SalaryGenerateResult doGenerate(String normalized, YearMonth ym) {
         // 在职员工：deleted = 0 由逻辑删除自动追加，这里只需状态过滤
         List<Emp> emps = empMapper.selectList(new LambdaQueryWrapper<Emp>()
                 .eq(Emp::getStatus, 1));
@@ -118,7 +148,12 @@ public class SalaryServiceImpl implements SalaryService {
             throw new BusinessException("没有在职员工，无法生成薪资");
         }
 
-        // 一次查询取出该月已有记录的员工，避免逐个查询
+        // 「该月已有记录」只用于快速跳过。并发进来时（等锁期间别的请求已提交），
+        // 本事务的快照建立于加锁之前，可能仍是空集，因此插入一律用 INSERT IGNORE：
+        // 由唯一键 (emp_id, month) 做最终裁决，重复的那一条影响行数为 0，计入 skipped。
+        //
+        // 单靠 INSERT IGNORE 不足以避免死锁：多个事务同时向同一索引区间插入，
+        // 仍会互相等待形成环。所以并发控制靠上面的命名锁，IGNORE 只是最后一道保险。
         Set<Integer> existing = salaryRecordMapper.selectList(new LambdaQueryWrapper<SalaryRecord>()
                         .eq(SalaryRecord::getMonth, normalized))
                 .stream().map(SalaryRecord::getEmpId).collect(Collectors.toSet());
@@ -156,7 +191,16 @@ public class SalaryServiceImpl implements SalaryService {
             record.setDeduction(deduction);
             record.setTotal(base.subtract(deduction));
             record.setStatus(PENDING);
-            salaryRecordMapper.insert(record);
+            // 自定义语句不会触发 MyBatis-Plus 的自动填充，时间戳在这里显式赋
+            LocalDateTime now = LocalDateTime.now();
+            record.setCreateTime(now);
+            record.setUpdateTime(now);
+
+            // 影响行数 0 表示该员工本月已有记录（并发下才会走到这里），按跳过计
+            if (salaryRecordMapper.insertIgnore(record) == 0) {
+                skipped++;
+                continue;
+            }
             generated++;
             deductedTotal = deductedTotal.add(deduction);
         }

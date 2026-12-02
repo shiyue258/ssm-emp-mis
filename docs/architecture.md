@@ -62,7 +62,7 @@
 │  SpringMvcConfig（@EnableWebMvc + @EnableAspectJAutoProxy）                                  │
 │    ├─ 8 个 Controller：Health / Auth / Emp / Dept / Attendance / Salary / User / OpLog         │
 │    ├─ WebLogAspect + AuditAspect（切面必须与它代理的 Controller 同容器）                        │
-│    ├─ LoginInterceptor（在 addInterceptors 中注册，放行 /、/index.html 等静态路径）            │
+│    ├─ LoginInterceptor（放行 /、/index.html 等静态路径）→ CsrfInterceptor（写请求校验 Origin）  │
 │    ├─ 定制 Jackson 转换器（关闭 WRITE_DATES_AS_TIMESTAMPS，指定日期格式）                      │
 │    └─ CORS、静态资源放行、`/` → forward:/index.html                                           │
 │                                                                                              │
@@ -86,7 +86,8 @@
 2. **CharacterEncodingFilter** 设置请求/响应编码为 UTF-8（`forceEncoding = true`，请求体也强制按 UTF-8 解析）；
 3. **DispatcherServlet** 查 `HandlerMapping`，定位到 `EmpController#page`；
 4. **LoginInterceptor#preHandle** 检查 session 中的 `loginUser`，存在则放行，不存在直接写 401 并中断；
-5. **PermissionInterceptor#preHandle** 读处理器方法上的 `@RequirePermission`，查库判定权限；
+5. **CsrfInterceptor#preHandle** 对写请求校验 `Origin` 与服务端同源，不同源写 403 并中断；
+6. **PermissionInterceptor#preHandle** 读处理器方法上的 `@RequirePermission`，查库判定权限；
    不足则抛 `ForbiddenException` → 403。这一步**在参数解析之前**，因此越权请求不会先看到字段校验信息；
 6. **参数绑定**：`page` / `size` / `name` / `gender` / `dept` 绑定到 `EmpQueryDTO`，`@Valid` 在此校验；
 7. **WebLogAspect#logAround** 打印 `[REQ]` 与入参；
@@ -135,7 +136,7 @@
 | 模型 | `Emp` / `Dept` / `SysUser` / `Attendance` / `SalaryRecord` / `SalaryStandard` / `Category` / `Article` / `OpLog` | 表映射，均带 JSR-303；`Article` 带 `@Version` 与 `@TableLogic` |
 | 公共 | `Result` / `BusinessException` / `GlobalExceptionHandler` | 统一返回与九类异常出口 |
 | 公共 | `PasswordEncoder` / `SalaryRule` | 口令摘要；日薪与扣款规则（单一出处） |
-| 横切 | `LoginInterceptor` / `PermissionInterceptor` / `WebLogAspect` / `AuditAspect` / `PermissionAspect` | 登录校验、参数解析前鉴权、请求日志、操作审计、鉴权兜底 |
+| 横切 | `LoginInterceptor` / `CsrfInterceptor` / `PermissionInterceptor` / `WebLogAspect` / `AuditAspect` / `PermissionAspect` | 登录校验、同源校验、参数解析前鉴权、请求日志、操作审计、鉴权兜底 |
 | 前端 | `webapp/index.html` | 单页界面，原生 fetch 调接口，零外部依赖 |
 
 ## 五、分层原则

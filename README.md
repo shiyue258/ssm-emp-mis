@@ -18,7 +18,7 @@
 | 打包 | `war`，全注解整合、**无 `web.xml`** |
 | 版本 | `v1.3.0`：相对 `v1.2.0` 新增薪资标准表（按生效日期）、薪资重算与界面优化 |
 | 表数量 | 13 张：`emp` / `dept` / `sys_user` / `attendance` / `salary_record` / `salary_standard` / `category` / `article` / `role` / `permission` / `user_role` / `role_permission` / `op_log` |
-| 状态 | ✅ **已完成**：67 个接口（健康 2 / 认证 3（含注册）/ 当前用户 1 / 员工 6 / 部门 6 / 考勤 7 / 薪资 8 / 分类 7 / 文章 10 / 账号 8 / 角色与权限 8 / 审计 1）、110 条接口用例、4 个 JUnit 用例、单页管理界面（9 个视图），已在 Tomcat 9 + JDK 17 上端到端验证 |
+| 状态 | ✅ **已完成**：67 个接口（健康 2 / 认证 3（含注册）/ 当前用户 1 / 员工 6 / 部门 6 / 考勤 7 / 薪资 8 / 分类 7 / 文章 10 / 账号 8 / 角色与权限 8 / 审计 1）、110 条接口用例、17 个 JUnit 用例（事务实验 4 + 内容域规则 4 + 薪资规则 4 + 考勤推导 3 + 薪资生成 2）、单页管理界面（9 个视图），已在 Tomcat 9 + JDK 17 上端到端验证 |
 
 > 标注口径：`✅` 表示仓库里真实存在且已跑通，`⬜` 表示尚未开始。
 
@@ -234,6 +234,7 @@ ssm-emp-mis/
 ├── README.md                                    ✅
 ├── .gitignore                                   ✅
 ├── sql/init.sql                                 ✅ 建库建表 + 约束索引 + 种子数据（emp 12 条 / sys_user 1 条）
+├── sql/demo-data.sql                            ✅ 演示数据（可选）：员工 48 / 文章 36 / 考勤 612，只追加不改种子
 └── src/
     ├── main/java/com/lab/emp/
     │   ├── config/                              ✅ 全注解整合三件套 + 自动填充
@@ -263,16 +264,22 @@ ssm-emp-mis/
     │   │   └── GlobalExceptionHandler           ✅ @RestControllerAdvice，九类异常出口
     │   ├── aspect/                              ✅ WebLogAspect：请求日志（口令打码）
     │   │   └── AuditAspect                      ✅ 写操作落库到 op_log（REQUIRES_NEW）
-    │   └── interceptor/                         ✅ LoginInterceptor：未登录返回 401
+    │   └── interceptor/                         ✅ 三个拦截器：登录(401) → CSRF(403) → 权限(403)
     ├── main/webapp/
-    │   └── index.html                           ✅ 单页管理界面（原生 HTML/CSS/fetch，零外部依赖）
+    │   ├── index.html                           ✅ 单页管理界面（原生 HTML/CSS/fetch，零外部依赖）
+    │   └── META-INF/context.xml                 ✅ 会话 Cookie 显式 SameSite=Lax
     ├── main/resources/
     │   ├── jdbc.properties                      ✅ 连接串 / 连接池参数
     │   ├── log4j.properties                     ✅ Console 输出，Mapper 包 DEBUG
     │   └── mapper/EmpMapper.xml                 未采用：查询全部走 BaseMapper 与条件构造器
     └── test/java/com/lab/emp/
+        ├── common/
+        │   └── SalaryRuleTest              ✅ 4 用例：日薪折算、空基数、扣款组合、罚金与工资无关
         └── service/
-            ├── TransactionFailureTest          ✅ 4 用例：回滚与三种静默失效对照
+            ├── TransactionFailureTest      ✅ 4 用例：回滚与三种静默失效对照
+            ├── ContentDomainTest           ✅ 4 用例：分类层级/环、文章状态机、乐观锁
+            ├── AttendanceStatusTest        ✅ 3 用例：四态推导、客户端状态被覆盖、矛盾输入被拒
+            ├── SalaryGenerateTest          ✅ 2 用例：标准+考勤串起来的完整生成、重复生成幂等
             └── support/TransactionFailureDemo  ✅ 故意写错的被测代码（仅测试期存在）
 ```
 
@@ -344,7 +351,7 @@ type=range  key=idx_emp_name  key_len=202  rows=2  Extra=Using index condition
 
 前导模糊走索引，`like '%张%'` 不走——这是 B+ 树的结构决定的，不是配置问题。分页多条件查询里如果要对姓名做前后模糊，需要接受全表扫描的代价，或者改用前缀匹配。
 
-**种子数据 12 条**，覆盖 5 个部门、2 名离职员工；「张 / 王 / 刘 / 陈」各 2 人，用来验证姓名模糊查询不会只命中一条；12 条配 `size=5` 正好演示 3 页。
+**种子数据 12 条**，覆盖 5 个部门、2 名离职员工；「张 / 王 / 刘 / 陈」各 2 人，用来验证姓名模糊查询不会只命中一条；12 条配 `size=10` 正好演示 2 页。
 
 ### 4.3 登录用户表：`ssm_emp.sys_user`
 
@@ -476,6 +483,7 @@ CREATE TABLE salary_standard (
 | 层 | 组件 | 回答的问题 | 失败响应 |
 | :--- | :--- | :--- | :--- |
 | 拦截器 | `LoginInterceptor` | 有没有登录 | 401 |
+| 拦截器 | `CsrfInterceptor` | 这个写请求是不是本站页面发起的 | 403 |
 | 拦截器 | `PermissionInterceptor` | 这个登录的人能不能调这个接口（**参数解析前**判定） | 403 |
 | 切面 | `PermissionAspect` | 同一问题的兜底（覆盖非 MVC 调用） | 403 |
 
@@ -498,6 +506,24 @@ public Result<Void> add(@RequestBody @Valid Emp emp) { ... }
 **界面的角色**：`GET /me` 返回权限集合，前端据此隐藏导航与写操作按钮。这只是体验收敛——**隐藏按钮不等于限制调用**，越权请求仍会被切面拒绝并返回 403。
 
 种子角色：`ADMIN`（17 个权限点全量）、`HR`（员工/部门/考勤/薪资 8 个）、`EDITOR`（分类与文章维护 4 个）、`REVIEWER`（只读内容 + 审核 3 个）、`VIEWER`（只读 7 个）。示例账号 `hr01` / `editor01` / `reviewer01` / `viewer01`，口令均 `123456`。
+
+### 4.8 跨站请求伪造（CSRF）防护
+
+鉴权靠 Cookie，而浏览器对同源页面发起的请求会自动带上 Cookie——第三方页面构造一个表单
+POST 到 `/emps`，就能以已登录用户的身份改数据。接口本身无法区分「用户点的」和「别站代发的」。
+
+**两道防线**：
+
+| 层 | 手段 | 位置 |
+| :--- | :--- | :--- |
+| 应用 | 写请求（非 GET/HEAD/OPTIONS）校验 `Origin` 与服务端同源，不同源返回 403 | `CsrfInterceptor` |
+| 容器 | 会话 Cookie 显式声明 `SameSite=Lax`，跨站 POST 不再携带 `JSESSIONID` | `META-INF/context.xml` |
+
+**为什么用 Origin 而不是 CSRF Token**：本工程前端与接口同源，没有跨域调用需求，同源校验即可覆盖攻击面；Token 方案要给每个写请求加头部，**所有接口回归脚本都得跟着改**，而那些脚本正是用来证明「接口没被改坏」的。
+
+**没有 Origin 时放行**：curl / Postman / ApiFox 等非浏览器客户端不发送该头，而 CSRF 的前提是「浏览器自动带 Cookie」，非浏览器客户端不在这个威胁模型内。一律拒绝会让整套回归脚本失效——那是用错误的严格换虚假的安全。`Origin: null`（file:// 或沙箱 iframe）按跨站处理。
+
+实测四种情形：跨站 Origin → 403；同源 Origin → 通过；无 Origin → 通过；`Origin: null` → 403。用例见 `verify_all.sh` 的 X07–X09。
 
 ---
 
@@ -527,6 +553,22 @@ mvn -B clean package
 ```
 
 `init.sql` 可重复执行：先按依赖顺序 `DROP TABLE` 再重建，重复导入不会报错，行数恒为 12。
+
+**演示数据（可选）**：`init.sql` 的种子刻意做得小而稳定，是为了让回归脚本的对照值可读。
+演示或截图时如果嫌页面太空，可再导入一份体量更大的数据：
+
+```bash
+bash scripts/load_demo.sh   # 追加演示数据：员工 48 / 文章 36 / 考勤 612 …
+bash scripts/reset_db.sh    # 恢复回归基线（DROP 重建，演示数据一并清空）
+```
+
+导入后：部门 10、员工 48（在职 42 / 离职 6）、分类 14（含三层分支）、文章 36（四态齐全）、
+考勤 612 条（2026-09 ~ 11，11 月 204 条 / 38 人）、薪资 110 条（11 月待发放 32 条）、审计 40+ 条。
+`demo-data.sql` **只追加、不改动种子行**，且用固定 ID 段（emp 13–48、category 7–14、article 9–36），
+可重复执行。
+
+两套数据的分工是「回归要确定性，演示要体量」。测试脚本的判定都是相对的（新增后 +1、
+清理后回到初值、界面数字与接口返回一致），**因此两套数据下都能跑**；差别只在打印出来的条数。
 
 ### 5.3 部署到 Tomcat 9 与接口基址
 
@@ -632,7 +674,7 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 | 无 `--add-opens` 启动 | ✅ 清空相关环境变量后仍正常启动并查库 |
 | AOP 请求日志 | ✅ `[REQ] AuthController#login 入参=[LoginDTO{username=admin, password=***}]` + `[RESP] 耗时` |
 | 日志中明文口令计数 | ✅ `grep -c 123456` = 0 |
-| `mvn -B test` | ✅ Tests run: 4, Failures: 0, Errors: 0 |
+| `mvn -B test` | ✅ Tests run: 17, Failures: 0, Errors: 0 |
 | 事务失效三场景 | ✅ 见 [5.6](#56-事务失效三场景实验)，三个「不回滚」与一个「回滚」同时成立 |
 | GitHub Actions CI | ✅ run `43783591630`，62 秒通过：建库导入 SQL、4 用例、war 打包全部成功 |
 | 字段自动填充 | ✅ INSERT 语句含 `create_time, update_time`；UPDATE 的 SET 子句含 `update_time`（改前由数据库 `ON UPDATE` 兜底，不出现在 SQL 里） |
@@ -645,6 +687,10 @@ cp target/ssm-emp-mis.war ~/opt/apache-tomcat-9.0.123/webapps/ROOT.war
 | 考勤日期校验 | ✅ 未来日期 2027-06-01 被拒（`考勤日期不能晚于今天`），当天正常通过 |
 | 单页界面 | ✅ 浏览器实操：登录、员工增删改、部门「查看员工」、考勤月度汇总、薪资生成与重算、审计列表均正常；XSS 载荷 `<img onerror>` 原样显示为文本 |
 | 权限模型 | ✅ 五角色 17 权限点：viewer 写员工 403、hr 访问角色 403、editor 发布 403、reviewer 新建 403、admin 全通；清空 HR 权限后立即 403，恢复后立即 200；最后管理员降级被拒 |
+| CSRF 防护 | ✅ 跨站 `Origin` 403、`Origin: null` 403、同源与无 Origin 均放行；`Set-Cookie: JSESSIONID=…; HttpOnly; SameSite=Lax` 已实测 |
+| 并发读 | ✅ 50 并发 × 20 次（1000 请求）：0 失败，P50 163ms / P95 347ms / P99 429ms，约 240 req/s |
+| 并发写（同月生成） | ✅ 8 个请求同时生成同一月份：**8/8 返回 200**，写入 42 条与在职人数一致，无重复行；靠数据库命名锁串行化 + `INSERT IGNORE` 兜底 |
+| 窄屏布局 | ✅ 390px 下 9 个视图零横向溢出、导航 9 项全部可见（≤760px 改为两行），表格在自身容器内横向滚动、操作列固定右侧 |
 | 响应耗时 | ✅ 查询 11–68 ms（首次含预编译）、写操作 60–96 ms；连续 60 次查询 0 失败，并发 10 请求全 200 |
 
 ### 5.6 事务失效三场景实验
@@ -817,6 +863,8 @@ emp_id(PK) / emp_name / gender / dept / post / salary / hire_date / status
 | 2026-11-25 | 权限判定前置：新增 `PermissionInterceptor`，在参数解析（含 `@Valid`）之前按 `@RequirePermission` 判定，越权请求直接 403，不再先返回字段校验信息；`PermissionAspect` 保留兜底并用请求级标记避免重复查库。同时把回归脚本改为可重复执行：`verify_perm2.sh` 用临时账号/角色、不再删种子数据，`verify_all.sh` 的 T07 按「状态服务端推导」断言并清理残留 |
 | 2026-12-01 | 补齐内容管理域：`category`（多级树、排序、启停，最多 3 层、环检测、删除守卫）与 `article`（草稿→待审→发布→下架状态机、批量发布/下架、`@Version` 乐观锁、列表不返回正文）；新增 `POST /register`（默认 VIEWER）与登录页注册入口；权限点 12→17、角色 3→5（新增 EDITOR / REVIEWER）、界面 7→9 视图；接口 47→67 |
 | 2026-12-01 | 复检中修复三处界面缺陷：① `hideWrites` 权限串整体错位（考勤用 `sal:write`、薪资用 `user:write`、账号视图未调用），导致 HR 在薪资页看不到「调整/发放」；② 收敛只在进入视图时执行一次，翻页后只读用户的按钮会复现；③ 跨月后考勤/薪资默认查当月为空，新增 `GET /attendance/months`、`GET /salaries/months` 供前端回落到最近有数据的月份 |
+| 2026-12-02 | 缺陷排查（40 余项对抗性探测）修复三处：① `?page=abc` 曾把 Spring 的 `Failed to convert property value of type 'java.lang.String'...` 原样回给前端，改为统一提示「参数格式不正确：page」；② `GET /salaries?month=2026-1` 曾静默返回空列表，与生成接口口径不一致，现同样走 `normalizeMonth` 校验；③ 删完末页数据后界面停在「第 2 / 1 页」且无数据，新增 `fixPage()` 自动回落到最后一页。另确认 `size` 上限已由 `MAX_SIZE=100` 钳制、`?size=100000` 实际返回 100 条，非缺陷。`verify_all.sh` 补 X05/X06 两条回归用例 |
+| 2026-12-02 | 补三类加固：① **CSRF**——新增 `CsrfInterceptor`（写请求校验 Origin 同源，不同源 403）与 `META-INF/context.xml` 显式 `SameSite=Lax`；② **窄屏**——≤760px 导航改为两行换行，9 项全部可见（此前 4 项可见、5 项要滑动）；③ **并发**——`POST /salaries/generate` 改用 MySQL 命名锁串行化 + `INSERT IGNORE`，8 个并发请求由「7 个报错」变为 **8/8 成功且幂等**。单测增至 17 例（新增 `SalaryGenerateTest`），新增 `scripts/verify_load.sh`（50 并发 P95 与并发写校验） |
 
 ---
 

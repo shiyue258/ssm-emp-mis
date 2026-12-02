@@ -33,7 +33,9 @@ cleanup() {
 echo
 echo "=== 0. 清理上次残留 ==="
 cleanup
-printf "  种子基线（分类/文章/账号）: "
+# 不假设具体条数：本脚本的断言都是相对的（新增后 +1、清理后回到初值），
+# 因此在 init.sql 的回归基线与 demo-data.sql 的演示数据下都能跑。
+printf "  基线（分类/文章/账号）: "
 $MYSQL -e "select concat((select count(*) from ssm_emp.category),'/',(select count(*) from ssm_emp.article),'/',(select count(*) from ssm_emp.sys_user));" 2>/dev/null
 
 echo

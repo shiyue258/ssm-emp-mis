@@ -65,7 +65,7 @@ echo
 echo "########## 五、考勤 ##########"
 printf "T01 列表           : "; curl -sS -b "$J" "$B/attendance" | jq -c '{total:.data.total}'
 printf "T01b 有数据月份    : "; curl -sS -b "$J" "$B/attendance/months" | jq -c '{months:.data}'
-printf "T02 月度汇总       : "; curl -sS -b "$J" -G "$B/attendance/summary" -d month=2026-11 | jq -c '{n:(.data|length),emp4:(.data[]|select(.empId==4)|{absentDays,attendanceRate})}'
+printf "T02 月度汇总       : "; curl -sS -b "$J" -G "$B/attendance/summary" -d month=2026-11 | jq -c '{n:(.data|length),emp7:(.data[]|select(.empId==7)|{absentDays,attendanceRate})}'
 printf "T03 新增           : "; curl -sS -b "$J" -X POST "$B/attendance" -H 'Content-Type: application/json' -d '{"empId":7,"workDate":"2026-11-04","checkIn":"09:00:00","checkOut":"18:00:00","status":0,"remark":"补录"}' | jq -c '{code}'
 AID=$($MYSQL -e "select att_id from ssm_emp.attendance where emp_id=7 and work_date='2026-11-04';" 2>/dev/null | tr -d ' ')
 printf "T04 同人同日重复   : "; curl -sS -b "$J" -X POST "$B/attendance" -H 'Content-Type: application/json' -d '{"empId":7,"workDate":"2026-11-04","status":0}' | jq -c '{code,message}'
@@ -110,6 +110,14 @@ printf "X01 未知路径       : "; curl -sS -o /dev/null -w "HTTP %{http_code}\
 printf "X02 方法不支持     : "; curl -sS -o /dev/null -w "HTTP %{http_code}\n" -b "$J" -X POST "$B/health"
 printf "X03 路径变量类型   : "; curl -sS -b "$J" "$B/emps/abc" | jq -c '{code,message}'
 printf "X04 非法 JSON      : "; curl -sS -b "$J" -X POST "$B/emps" -H 'Content-Type: application/json' -d '{bad' | jq -c '{code,message}'
+# X05/X06 是缺陷回归：X05 曾经把 Spring 的 "Failed to convert property value..." 原样回给前端，
+# 既泄露内部类名又与路径变量的提示不一致；X06 曾经对 "2026-1" 静默返回空列表。
+printf "X05 查询参数类型   : "; curl -sS -b "$J" "$B/emps?page=abc" | jq -c '{code,message}'
+printf "X06 薪资月份格式   : "; curl -sS -b "$J" "$B/salaries?month=2026-1" | jq -c '{code,message}'
+# X07/X08 CSRF：跨站 Origin 必须 403；同源 Origin 不能被误挡（空体会走到校验，返回业务失败而非 403）
+printf "X07 跨站 Origin    : "; curl -sS -b "$J" -X POST "$B/emps" -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{}' | jq -c '{code,message}'
+printf "X08 同源 Origin    : "; curl -sS -b "$J" -X POST "$B/emps" -H 'Content-Type: application/json' -H "Origin: $B" -d '{}' | jq -c '{code,message}'
+printf "X09 无 Origin      : "; curl -sS -b "$J" -X POST "$B/emps" -H 'Content-Type: application/json' -d '{}' | jq -c '{code,message}'
 
 echo
 echo "########## 八、数据一致性 ##########"

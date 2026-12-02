@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EMP 员工管理 MIS</title>
+<!-- 内联 SVG 图标：不额外引入文件，同时避免浏览器自动请求 /favicon.ico 得到 404。
+     图形沿用登录页标记的三条横线，保持同一套视觉语言。 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f7b6c'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h10' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   /* Fluent / Win11 风格：Mica 浅底、圆角卡片、细边框、克制的强调色 */
   :root{
@@ -261,11 +264,15 @@
     th:last-child,td:last-child{padding-right:12px}
   }
   @media (max-width: 760px){
-    header.app-bar{padding:0 10px;gap:8px;height:50px}
+    /* 窄屏改为两行：第一行标识与用户，第二行导航整体换行。
+       此前导航是「隐藏滚动条的横向滚动条带」，390px 下 9 项只露出 4 项，
+       剩下 5 项要滑动才看得到——没有滚动条，用户不知道还能滑。 */
+    header.app-bar{flex-wrap:wrap;height:auto;padding:6px 10px;gap:6px 8px}
+    nav.tabs{order:3;flex:1 1 100%;height:auto;flex-wrap:wrap;overflow:visible;padding-bottom:2px}
     .app-id{font-size:12.5px;gap:6px}
     .app-id .dot{width:8px;height:8px}
-    nav.tabs button{padding:0 9px;font-size:13px}
-    nav.tabs button.active::after{left:9px;right:9px;height:2.5px}
+    nav.tabs button{height:34px;padding:0 10px;font-size:13px}
+    nav.tabs button.active::after{left:10px;right:10px;height:2.5px;bottom:1px}
     .who-chip .name{display:none}
     .who-chip{padding:3px;gap:0}
     .content{padding:12px}
@@ -410,6 +417,20 @@ const ATT_TYPE = { 0: '正常', 1: '迟到', 2: '早退', 3: '缺勤' };
 const badge = (map, v) => { const m = map[v] || [v, '']; return `<span class="badge ${m[1]}">${esc(m[0])}</span>`; };
 const money = (v) => v == null ? '—' : '¥' + Number(v).toFixed(2);
 const pageOf = (p) => ({ current: p.current || 1, pages: p.pages || 1, total: p.total || 0 });
+
+/**
+ * 末页被删空后服务端返回 current 仍为旧页码、pages 已经变小，界面会停在
+ * 「第 2 / 1 页」且一行数据都没有，用户得手动点上一页才知道发生了什么。
+ * 取回分页结果后先校正：本页为空且不在第 1 页，就落到最后一页并重新加载一次。
+ */
+function fixPage(st, p, reload) {
+  if (p.records && p.records.length === 0 && st.page > 1) {
+    st.page = Math.max(1, p.pages || 1);
+    reload();
+    return true;
+  }
+  return false;
+}
 
 /* 当前登录人的权限集合：只用于隐藏入口，真正的拦截在服务端 PermissionAspect */
 let PERMS = new Set();
@@ -617,6 +638,7 @@ VIEWS.emp = async function () {
     if (st.dept) q.set('dept', st.dept);
     try {
       const p = await api('/emps?' + q);
+      if (fixPage(st, p, load)) return;
       const pg = pageOf(p);
       $('#tableBox').innerHTML = p.records.length ? `
         <div class="table-wrap"><table><thead><tr>
@@ -866,6 +888,7 @@ VIEWS.att = async function () {
     if (st.month) q.set('month', st.month);
     try {
       const p = await api('/attendance?' + q);
+      if (fixPage(st, p, load)) return;
       const pg = pageOf(p);
       $('#aBox').innerHTML = p.records.length ? `
         <div class="table-wrap"><table><thead><tr>
@@ -1010,6 +1033,7 @@ VIEWS.sal = async function () {
     if (st.month) q.set('month', st.month);
     try {
       const p = await api('/salaries?' + q);
+      if (fixPage(st, p, load)) return;
       const pg = pageOf(p);
       $('#sBox').innerHTML = p.records.length ? `
         <div class="table-wrap"><table class="t-sal"><thead><tr>
@@ -1574,6 +1598,7 @@ VIEWS.art = async function () {
     if (st.status !== '') q.set('status', st.status);
     try {
       const p = await api('/articles?' + q);
+      if (fixPage(st, p, load)) return;
       const pg = pageOf(p);
       $('#artBox').innerHTML = p.records.length ? `
         <div class="table-wrap"><table>

@@ -54,6 +54,8 @@
 | 21 | 凭证不写死在代码/仓库 | `jdbc.properties` 仅存本地默认值，支持 `EMP_DB_PASSWORD` 环境变量覆盖 | `SpringConfig.java` |
 | 22 | 未登录请求在入口拦截 | `LoginInterceptor` 返回 401，放行名单仅 `/login`、`/health` 与首页 | `SpringMvcConfig.java` |
 | 22.1 | 已登录请求做接口级授权 | `@RequirePermission` + `PermissionAspect`；缺权限返回 403，权限实时查库不缓存 | `PermissionAspect.java` |
+| 22.2 | 写请求防跨站伪造 | `CsrfInterceptor` 校验 `Origin` 同源（不同源 403）+ Cookie 显式 `SameSite=Lax`；无 Origin 的非浏览器客户端放行 | `CsrfInterceptor.java`、`META-INF/context.xml` |
+| 22.3 | 不拼接用户输入进 SQL | 全部走 MyBatis-Plus 条件构造器与 `#{}` 占位；排序列用 `SORTABLE_COLUMNS` 白名单映射方法引用 | `EmpServiceImpl.java` |
 
 ## 七、测试
 
@@ -62,7 +64,7 @@
 | 23 | 不只测正常路径 | 4 个用例中 3 个验证「静默失效」，1 个作对照；断言看数据而非异常 | `TransactionFailureTest.java` |
 | 24 | 测试数据可清理、可重复执行 | 统一 `事务测试_` 前缀，`@After` 物理删除，跑完 `emp` 表恒为 12 行 | 同上 |
 | 25 | 构建与测试自动化，不依赖本地环境 | GitHub Actions：起 MySQL 8 service → 导入 `init.sql` → `mvn -B clean verify`；失败时上传 surefire 报告作为 artifact | `.github/workflows/ci.yml` |
-| 26 | 业务逻辑有测试覆盖 | ⚠️ **未做到**：现有 4 个用例只覆盖事务实验；薪资扣款、考勤推导、状态机靠接口回归脚本验证，未固化为 JUnit | 见第九节 |
+| 26 | 业务逻辑有测试覆盖 | ✅ 15 个 JUnit：事务 4、内容域 4（分类层级/环、状态机、乐观锁）、薪资计算 4、考勤推导 3；均自建数据、`@After` 清理 | `src/test/java`、README 第 5.5 节 |
 
 ## 八、版本控制与文档
 
@@ -80,10 +82,9 @@
 
 | 项 | 现状 | 影响 |
 | :--- | :--- | :--- |
-| 业务层单元测试 | **未做**。4 个 JUnit 全部属于事务实验；薪资扣款、考勤推导、状态机由 `verify_*.sh` 接口回归覆盖，未固化为可随构建执行的测试 | 改一行薪资代码，没有测试会告诉你算错了；这是当前最大的工程短板 |
 | 接口文档自动化 | `docs/api.md` 与 `docs/openapi.yaml` 均手工维护 | 接口变更时需人工同步，存在滞后风险；未从注解自动生成 |
 | 会话管理 | Servlet 原生 session，单机内存 | 多实例部署时无法共享会话，需改 Redis 或 JWT |
 | 口令哈希强度 | SHA-256 单次散列 | 抗彩虹表弱于 BCrypt/Argon2；仅为不引入额外依赖的折中 |
-| 压力测试 | 只做过 10 并发与 60 次连续请求的冒烟 | 无 P95/P99、无长时间稳定性数据 |
+| 长时间稳定性 | 压到 50 并发 × 20 次（P95 347ms），但没有跑过数小时的持续负载 | 内存、连接池在长时间运行下的表现未观测 |
 | 审计保留策略 | `op_log` 只增不减 | 长期运行会持续增长，需定期归档或清理 |
 | 前端无障碍 | 未做 aria 标注与键盘焦点管理 | 屏幕阅读器体验差；不影响功能可用性 |

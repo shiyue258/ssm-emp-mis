@@ -29,14 +29,15 @@ war 部署在外部 Tomcat 9 上，含 47 个 REST 接口、7 个页面的单页
 
 | 文件 | 行数 | 作用 |
 | :--- | --: | :--- |
-| `README.md` | 832 | 主文档：环境、表设计、薪资/权限规则、构建、验证结果、路线图、变更记录 |
-| `docs/api.md` | 575 | 47 个接口的请求/响应、错误码、调用顺序 |
-| `docs/openapi.yaml` | 1473 | 27 路径 47 操作，可直接导入 ApiFox |
-| `docs/test-cases.md` | 182 | 91 条用例（10 组），实际结果均为实测 |
-| `docs/architecture.md` | 170 | 容器边界、请求链路、组件清单、跨模块规则 |
+| `README.md` | 887 | 主文档：环境、表设计、薪资/权限规则、构建、验证结果、路线图、变更记录 |
+| `docs/api.md` | 688 | 67 个接口的请求/响应、错误码、调用顺序 |
+| `docs/openapi.yaml` | 2011 | 41 路径 67 操作，可直接导入 ApiFox |
+| `docs/test-cases.md` | 212 | 110 条用例（11 组），实际结果均为实测 |
+| `docs/architecture.md` | 176 | 容器边界、请求链路、组件清单、跨模块规则 |
 | `docs/troubleshooting.md` | 313 | 12 个坑，按故障暴露方式分组 |
-| `docs/engineering-checklist.md` | 89 | 31 条规范对照 + 7 项未做到 |
-| `sql/init.sql` | 378 | 建库建表 + 约束索引 + 种子；可重复执行 |
+| `docs/engineering-checklist.md` | 90 | 31 条规范对照 + 7 项未做到 |
+| `sql/init.sql` | 480 | 建库建表 + 约束索引 + 种子；可重复执行 |
+| `sql/demo-data.sql` | 952 | 演示数据（可选）：员工 48 / 文章 36 / 考勤 612，只追加不改种子 |
 | `scripts/` | — | 部署与回归脚本（见 2.3） |
 
 ### 2.3 脚本（`scripts/`，已入仓）
@@ -47,10 +48,14 @@ war 部署在外部 Tomcat 9 上，含 47 个 REST 接口、7 个页面的单页
 | `run_tomcat.sh` | 前台启动 `catalina.sh run`，输出写 `logs/run.out` |
 | `stop_tomcat.sh` | 停服 |
 | `check_env.sh` | 打印 JDK/Maven/Tomcat/MySQL 版本 |
-| `verify_all.sh` | 主回归（员工/部门/账号/考勤/薪资 30+ 项） |
-| `verify_perm*.sh` | 权限模型回归（三角色、403、撤权即时生效、最后管理员保护） |
+| `verify_all.sh` | 主回归（员工/部门/账号/考勤/薪资/协议边界 40+ 项） |
+| `verify_perm*.sh` | 权限模型回归（五角色、403、撤权即时生效、最后管理员保护） |
 | `verify_std.sh` | 薪资标准生效日期回归 |
-| `verify_perf.sh` | 响应耗时与并发冒烟 |
+| `verify_cms.sh` | 内容域回归（分类树/环/删除守卫、文章状态机/乐观锁/批量、注册） |
+| `verify_perf.sh` | 响应耗时冒烟（单请求耗时、60 次连发） |
+| `verify_load.sh` | 并发压力：50 并发 P50/P95/P99 + 同月并发生成的幂等校验 |
+| `reset_db.sh` | 恢复 `sql/init.sql` 回归基线（DROP 重建） |
+| `load_demo.sh` | 追加 `sql/demo-data.sql` 演示数据（员工 48 / 文章 36 / 考勤 612） |
 
 > 注意：`deploy.sh`/`run_tomcat.sh` 依赖 `$HOME/opt/tomcat9.path`（内容为 Tomcat 绝对路径）
 > 与 `$HOME/.sdkman/candidates/java/17.0.21-tem`。换机器需改这两处。
@@ -146,7 +151,7 @@ MSYS_NO_PATHCONV=1 "/c/Windows/System32/wsl.exe" -d Ubuntu-26.04 -- bash -lc '<�
 HEAD       以 `git log -1` 为准
 标签       v1.0.0 / v1.0.1 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0（v1.4.0 落后多条提交，未发 v1.4.1）
 工作区     干净
-CI         GitHub Actions 通过（mvn clean verify，4 个 JUnit）
+CI         GitHub Actions 通过（mvn clean verify，15 个 JUnit）
 接口       67 个
 数据表     13 张（emp/dept/sys_user/attendance/salary_record/salary_standard/category/article/role/permission/user_role/role_permission/op_log）
 界面       9 个视图：员工、部门、考勤、薪资、分类、文章、账号、角色、审计
@@ -167,19 +172,46 @@ CI         GitHub Actions 通过（mvn clean verify，4 个 JUnit）
 | 打码 | 日志中 `grep -c 123456` = 0 |
 | XSS | `<img onerror>` 原样显示为文本 |
 | 性能 | 查询 9–27 ms，写 24–54 ms；连续 60 次 0 失败；10 并发全 200（2026-11-29 复测） |
-| 复检 | 2026-12-01：构建 + 4 个 JUnit + 7 个接口脚本 + 18 项界面用例全部通过（含新增 `verify_cms.sh`） |
+| 复检 | 2026-12-01：构建 + 7 个接口脚本 + 18 项界面用例全部通过（含新增 `verify_cms.sh`） |
 | 复检2 | 2026-11-29：war 由 HEAD 重建并部署，与 11-25 结果逐项一致，无代码改动 |
+| 演示数据 | 2026-12-02：新增 `sql/demo-data.sql`（只追加、固定 ID 段、可重复执行）。导入后部门 10 / 员工 48（在职 42）/ 分类 14（含三层分支）/ 文章 36（四态齐全）/ 考勤 612 / 薪资 110 / 审计 40+。配套 `scripts/load_demo.sh`、`scripts/reset_db.sh` 一键切换 |
+| 测试解耦 | 2026-12-02：UI 回归改为**数据无关**——断言从「共 12 条」改成「界面数字 == 接口返回数字」（页面内 `fetch` 取参照值），种子基线与演示数据下均 18/18 通过；注册步骤兼容「账号已存在」；新增 `pagination_stress.py` 逐页翻到末页核对行数与页码 |
+| 单测补充 | 2026-12-02：新增 `ContentDomainTest`（4 例：分类 3 层上限、环检测、文章状态机、乐观锁）、`SalaryRuleTest`（4 例：日薪四舍五入、空基数、缺勤+迟到早退组合、罚金与工资无关）、`AttendanceStatusTest`（3 例：四态推导、客户端状态被覆盖、矛盾输入被拒）；`SalaryGenerateTest`（2 例：标准+考勤串起来的完整生成、重复生成幂等）；`mvn test` 从 4 例增至 **17 例**全绿，并用变异检验确认用例真的会红 |
+| 缺陷排查 | 2026-12-02：对抗性探测 40 余项（分页极值、超长字段、注入串、越界 ID、类型错配、并发发布、空月份）。查出并修复 3 处，另确认 2 处为设计取舍，详见下表 |
+
+**2026-12-02 缺陷排查结论**
+
+| 现象 | 性质 | 处理 |
+| :--- | :--- | :--- |
+| `?page=abc` 把 `Failed to convert property value of type 'java.lang.String'...` 原样回给前端 | 真缺陷：泄露内部类名，且与路径变量的提示不一致 | `handleBind` 改走 `fieldMessage()`，绑定失败统一为 `参数格式不正确：page`；用例 X05 |
+| `GET /salaries?month=2026-1` 静默返回空列表，而 `POST /salaries/generate?month=2026-1` 报错 | 真缺陷：同一参数两种口径，格式写错会被误读成「这个月没数据」 | 列表查询也走 `normalizeMonth`；用例 X06 |
+| 删完末页数据后界面停在「第 2 / 1 页」且 0 行，需手动点上一页 | 真缺陷：分页越界未回落 | 新增 `fixPage()`，越界自动落到最后一页并重载，4 个分页视图接入 |
+| `?size=100000` 是否无上限 | **非缺陷**：`MAX_SIZE=100` 已在服务层与 `EmpQueryDTO` 钳制，实测返回 `size=100` | 不动，仅记录 |
+| 月度考勤汇总只含有考勤记录的员工（在职 10 人只出 6 条） | 设计取舍：汇总口径是「已录入天数」，不是「全月应出勤」 | 文档未写清，若被追问需口头说明；如需改为全员需连左连接 + 用例同步 |
+| 并发发布同一篇 | 正常：一个 200、一个「只有待审的文章可以发布」，库里 version=2 | 无需处理 |
+| **并发生成薪资**：8 个请求同时生成同一月份，7 个返回「请勿重复提交」或「系统繁忙」 | **真缺陷**：接口承诺幂等，并发下却报错。根因是 8 个事务同时向同一唯一索引插入，InnoDB 判死锁并回滚整个事务，捕获异常后继续执行也不在事务内 | 两处改动：① `DbLockMapper` 用 MySQL 命名锁 `GET_LOCK` 串行化同月生成（锁随事务提交释放）；② 插入改 `INSERT IGNORE`，由唯一键兜底。复测 **8/8 返回 200**，42 条无重复 |
+| 手机宽度（390px）导航只露出 4 项 | **真缺陷**：导航是隐藏滚动条的横向条带，用户不知道还能滑 | `@media (max-width:760px)` 改为两行换行，9 项全部可见；`width_audit.py` 实测导航需滑动 0px |
+| 无 CSRF 防护 | **真缺陷**：Cookie 鉴权下第三方页面可代发写请求 | 新增 `CsrfInterceptor`（Origin 同源校验，不同源 403）+ `META-INF/context.xml` 显式 `SameSite=Lax`；用例 X07–X09 |
 
 ### 5.2 未验证 / 存疑（必须知道）
 
-- **界面已全量走查（2026-12-01）**：9 个视图逐页操作并留 16 张截图（`.workbuddy/ui-test/`），
+- **界面已全量走查（2026-12-01）**：9 个视图逐页操作并留 18 张截图（`.workbuddy/ui-test/`），
   含分类树、文章状态机（草稿→待审→发布→下架→删除）、注册（默认只读、导航 7 项）。
+  用例 `ui_regression.py` 稳定 18/18 通过。
 - **渲染竞态已抑制（2026-12-01）**：SPA 没有路由与请求取消，连续快速切换视图时，上一个视图的请求
   返回后会写入已被替换的容器，抛 `Cannot set properties of null (setting 'innerHTML')`。
   已在 `api()` 旁注册 `unhandledrejection` 处理，**只忽略「消息同时含 null 与 innerHTML」这一类**，
   其余异常照常抛出；功能不受影响。没做逐视图 token 的原因写在代码注释里：要改 9 个 `load()`
   与 `catch`，收益只是消除一条本就该丢弃的渲染日志。
+  `nav_stress.py` 连点 54 次切换实测 **pageerror = 0**。
+- **控制台只剩一条预期报错**：未登录启动时 `GET /me` 返回 401 属会话探测的既定语义（接口文档与
+  用例均断言 401），浏览器必然会记录该网络失败，无法从 JS 侧屏蔽，属正常现象。原先的
+  `/favicon.ico` 404 已通过内联 SVG 图标消除（不新增文件）。
+- **UI 回归脚本要求种子基线**：用例含固定条数断言，且第 16 步用固定账号 `uiqa01` 注册，
+  跑前须重置数据库，否则重名会连锁污染后续 4 个步骤（脚本头部已注明）。
 - **注册接口未做限流/验证码**：开放接口只用于演示注册流程；真实环境需要验证码与频率限制。
+- **`openapi.yaml` 已补齐到 41 条路径 / 67 个操作**（内容管理、注册、月份查询都已录入），
+  但尚未在 ApiFox 里实际导入验证；`api.md` 与实现一致。
 - **`openapi.yaml` 已补齐到 41 条路径 / 67 个操作**（内容管理、注册、月份查询都已录入），
   但尚未在 ApiFox 里实际导入验证；`api.md` 与实现一致。
 

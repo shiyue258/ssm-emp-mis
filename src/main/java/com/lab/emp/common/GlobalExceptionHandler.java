@@ -50,10 +50,27 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BindException.class)
     public Result<Void> handleBind(BindException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
-                .map(FieldError::getDefaultMessage)
+                .map(GlobalExceptionHandler::fieldMessage)
                 .collect(Collectors.joining("；"));
         log.warn("参数校验失败：{}", message);
         return Result.fail(message);
+    }
+
+    /**
+     * 字段级错误转成一句话。
+     *
+     * <p>类型转换失败（例如 {@code ?page=abc} 绑到 {@code int}）时，Spring 给出的
+     * defaultMessage 是 {@code Failed to convert property value of type
+     * 'java.lang.String' to required type 'java.lang.Integer' for property 'page'}，
+     * 直接把这段回给前端既暴露内部类名，也和路径变量越界的提示
+     * （「参数格式不正确：id」）措辞不一致。这里统一改成同一种说法。
+     */
+    private static String fieldMessage(FieldError err) {
+        if (err.isBindingFailure()) {
+            return "参数格式不正确：" + err.getField();
+        }
+        String msg = err.getDefaultMessage();
+        return msg == null ? ("参数不合法：" + err.getField()) : msg;
     }
 
     /** 请求体不是合法 JSON，或字段类型无法转换。 */

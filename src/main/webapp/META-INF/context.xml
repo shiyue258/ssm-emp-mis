@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  会话 Cookie 的 SameSite 显式设为 Lax。
+
+  为什么不依赖浏览器默认值：Chrome 从 80 起把「未声明 SameSite」的 Cookie 当作 Lax，
+  但 Firefox、Safari 的历史行为与版本并不一致，代理或旧客户端也可能改写。
+  显式声明后，跨站 POST 一定不会携带 JSESSIONID，是 CSRF 的第二道防线
+  （第一道是同源 Origin 校验，见 CsrfInterceptor）。
+
+  为什么是 Lax 而不是 Strict：Strict 下从外部链接点进系统时首个请求不带 Cookie，
+  已登录用户会看到一个「已退出」的登录页，体验上像是掉线。Lax 允许顶级 GET 导航带 Cookie，
+  而 POST 仍然不带，正好覆盖本系统的写操作。
+
+  Rfc6265CookieProcessor 是 Tomcat 8.5+ 的默认实现，这里只是补上 sameSiteCookies 属性。
+-->
+<Context>
+  <CookieProcessor className="org.apache.tomcat.util.http.Rfc6265CookieProcessor"
+                   sameSiteCookies="lax"/>
+</Context>
