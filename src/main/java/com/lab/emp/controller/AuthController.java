@@ -24,9 +24,8 @@ import java.util.Map;
  * 否则「未登录不能登录」「未注册不能注册」会形成死锁。
  *
  * <p>登录成功后把 {@link LoginUser} 写入 session，后续请求由容器凭
- * JSESSIONID 找回会话。这里用的是 Servlet 原生 session 而不是自建令牌，
- * 因为指导书的示例就是围绕 session 展开的；真实前后端分离项目通常改用
- * JWT 或 Redis 共享会话，那是另一个话题。
+ * JSESSIONID 找回会话。当前为单体部署，直接使用 Servlet 原生 session 即可；
+ * 若后续扩展为多节点无状态部署，可平滑替换为 JWT 或 Redis 共享会话。
  */
 @RestController
 public class AuthController {

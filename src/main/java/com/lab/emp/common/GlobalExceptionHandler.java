@@ -113,7 +113,7 @@ public class GlobalExceptionHandler {
     /**
      * 权限不足，由 {@code PermissionAspect} 抛出。
      *
-     * <p>用 HTTP 403 而不是 200 + code=500：调用方（含 ApiFox 用例）需要能一眼区分
+     * <p>用 HTTP 403 而不是 200 + code=500：调用方（含 Apifox 用例）需要能一眼区分
      * 「业务失败」与「没权限」。若混在 200 里，只能靠解析 message 判断。
      */
     @ExceptionHandler(ForbiddenException.class)

@@ -118,9 +118,8 @@ public class SpringConfig {
      *
      * <p>必须用 {@link MybatisSqlSessionFactoryBean} 而不是 mybatis-spring 的
      * {@code SqlSessionFactoryBean}：后者产出的是原生 {@code Configuration}，
-     * BaseMapper 上的通用 CRUD 不会被注入，运行期报
-     * {@code Invalid bound statement (not found)}。这与实验一
-     * 「必须用 MybatisXMLConfigBuilder」是同一类坑。
+     * BaseMapper 上的通用 CRUD 不会被注入，运行期会报
+     * {@code Invalid bound statement (not found)}。
      */
     @Bean
     public MybatisSqlSessionFactoryBean sqlSessionFactory(DataSource dataSource) {

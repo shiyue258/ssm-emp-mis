@@ -110,7 +110,7 @@ INSERT INTO sys_user (username, password_hash, display_name, status, create_time
 -- dept 部门表
 --   与 emp 的关联方式是「部门名称」而非外键：emp.dept 存的是名称字符串，
 --   dept 表通过 dept_name 与之对应。这是刻意的取舍——加 dept_id 外键要改
---   emp 表结构、六个接口与全部用例，而实验一的表结构需要保持兼容。
+--   emp 表结构与既有接口，这里保持既有 emp 表结构向下兼容。
 --   代价是部门改名时必须同步更新 emp.dept，重建种子数据时不会出现这个问题。
 -- ----------------------------------------------------------------------------
 DROP TABLE IF EXISTS dept;
@@ -358,7 +358,7 @@ INSERT INTO article (title, category_id, author, content, status, publish_time, 
 
 -- ----------------------------------------------------------------------------
 -- 权限模型：role / user_role / permission / role_permission
---   评分表要求「角色分配及细粒度权限拦截；基于 Spring AOP 实现接口权限校验」。
+--   基于 RBAC 模型实现角色分配与细粒度接口鉴权（Spring AOP 切面拦截）。
 --   权限粒度到「接口动作」（如 emp:write），由 @RequirePermission 注解 + 切面校验，
 --   而不是在 if 里硬编码角色名——角色可增删，注解不动。
 -- ----------------------------------------------------------------------------

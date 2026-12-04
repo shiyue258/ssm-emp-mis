@@ -60,7 +60,7 @@ public class SpringMvcConfig implements WebMvcConfigurer {
      * 静态资源交给容器默认 Servlet 处理。
      *
      * <p>DispatcherServlet 映射为 {@code "/"} 后会吞掉所有请求，
-     * 不开启这一项的话，war 内的静态文件（如 ApiFox 导出的 HTML 报告）
+     * 不开启这一项的话，war 内的静态文件（如 Apifox 导出的 HTML 报告）
      * 会 404。
      */
     @Override

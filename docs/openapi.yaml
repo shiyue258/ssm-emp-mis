@@ -2,14 +2,14 @@ openapi: 3.0.3
 
 info:
   title: ssm-emp-mis API
-  version: 1.0.1
+  version: 1.4.0
   description: |
     EMP 员工管理 MIS 系统后端接口。
 
     **返回约定**
     - 业务失败返回 HTTP 200，具体结果看响应体 `code`（500）。
     - 未登录返回 HTTP 401；方法不支持返回 405；路径变量类型错误返回 400。
-    - 除 `/login` 与 `/health` 外，全部接口要求已登录（`JSESSIONID` Cookie）。
+    - 除 `/login`、`/register`、`/health`、`/health/db` 外，全部接口要求已登录（`JSESSIONID` Cookie）。
 
     **本地启动**
     ```bash

@@ -24,7 +24,7 @@ import java.util.List;
  * <p>路径与方法语义遵循资源风格：
  * <ul>
  *   <li>{@code POST /emps} 新增 —— 由服务端生成 ID；</li>
- *   <li>{@code PUT /emps} 全量修改 —— ID 放在请求体里，与指导书的接口清单一致；</li>
+ *   <li>{@code PUT /emps} 全量修改 —— ID 放在请求体里；</li>
  *   <li>{@code DELETE /emps/{id}} 删除单条，{@code DELETE /emps} 批量删除 —— 批量删除的 ID 列表放在请求体；</li>
  *   <li>{@code GET /emps/{id}} 单条查询，{@code GET /emps} 列表 + 多条件 + 分页。</li>
  * </ul>

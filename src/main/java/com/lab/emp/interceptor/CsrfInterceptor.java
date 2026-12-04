@@ -27,7 +27,7 @@ import java.util.Set;
  *       （Referer 可被 Referrer-Policy 裁掉路径甚至整个头）。</li>
  * </ul>
  *
- * <p>为什么没有 Origin 时放行：curl、Postman、ApiFox 等非浏览器客户端不发送该头，
+ * <p>为什么没有 Origin 时放行：curl、Postman、Apifox 等非浏览器客户端不发送该头，
  * 而 CSRF 的攻击前提是「浏览器自动带 Cookie」，非浏览器客户端本来就不在这个威胁模型里。
  * 若一律拒绝，整套回归脚本会全部失效，属于用错误的严格换取虚假的安全。
  *

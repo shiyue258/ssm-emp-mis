@@ -20,7 +20,7 @@ import java.io.IOException;
  *       这种需要再判空的写法。</li>
  *   <li>HTTP 状态码返回 401，响应体仍是 {@code Result} 结构。
  *       其余业务失败沿用 HTTP 200 + body code，唯独认证失败用 401——
- *       因为 401 是传输层语义，ApiFox 之类的工具默认会据此判定用例失败，
+ *       因为 401 是传输层语义，Apifox 之类的工具默认会据此判定用例失败，
  *       比埋在 body 里更容易被发现。</li>
  *   <li>放行 OPTIONS 预检。跨域请求在携带自定义头时会先发 OPTIONS，
  *       若被拦截器挡下，浏览器控制台只会报一个含糊的 CORS 错误，

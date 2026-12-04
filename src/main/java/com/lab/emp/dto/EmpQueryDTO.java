@@ -23,7 +23,7 @@ public class EmpQueryDTO implements Serializable {
     /** 默认页码 */
     public static final int DEFAULT_PAGE = 1;
 
-    /** 默认每页条数，与指导书接口示例一致 */
+    /** 默认每页条数 */
     public static final int DEFAULT_SIZE = 5;
 
     /** 每页条数上限，防止 size=999999 把整表拉进内存 */

@@ -174,7 +174,7 @@ ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
 
 用了 mybatis-spring 的 `SqlSessionFactoryBean` 而非 MyBatis-Plus 的 `MybatisSqlSessionFactoryBean`。前者产出原生 `Configuration`，`BaseMapper` 上的通用 CRUD 不会被注入。
 
-与实验一「纯 Java SE 装配必须用 `MybatisXMLConfigBuilder`」是同一类坑：**选错构建入口，功能整体失效且不报配置错误**。
+这类问题的共同特征是：**选错构建入口，功能整体失效且不报配置错误**。
 
 **处理**
 
